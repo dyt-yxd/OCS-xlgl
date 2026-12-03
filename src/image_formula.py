@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 图片/公式还原模块
-- OCS 对超星 <img> 形式的公式只能传出图片 URL，模型无法识别
+- 上游传入的 <img> 形式公式只能传出图片 URL，模型无法识别
 - 本模块下载这些图片（带 Referer 绕防盗链），用免费视觉模型 glm-4v-flash 识别成 LaTeX
 - 并发识别 + 结果缓存，再把 LaTeX 替换回题目，使其变成可读公式文字
 """
@@ -27,7 +27,7 @@ def _load_vision_key():
 
 KEY = _load_vision_key()
 
-# 超星图片/公式 URL（latex 渲染图、origin 静态图）
+# 平台图片/公式 URL（latex 渲染图、origin 静态图）
 # 域名前必须有边界（evilchaoxing.com 不算），结尾排除中文标点，避免把句号吞进 URL
 URL_RE = re.compile(
     r'https?://(?:[a-zA-Z0-9\-]+\.)*chaoxing\.com/(?:ananas|star3)'
@@ -99,7 +99,7 @@ def recognize(url, timeout=60):
     return None
 
 def restore(content, max_workers=1):
-    """把题目里所有超星图片 URL 还原成 LaTeX，返回 (新文本, 成功识别数)。
+    """把题目里所有平台图片 URL 还原成 LaTeX，返回 (新文本, 成功识别数)。
 
     采用串行识别并加小延迟：视觉请求与文本模型请求叠加时，并发容易触发
     账号 QPS 限流，导致识别失败、题目残缺；串行更稳，每题仅多花几秒。

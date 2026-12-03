@@ -204,9 +204,9 @@
 
   <div class="hero">
     <div class="eyebrow">LOCAL ANSWER RELAY</div>
-    <h1>网课答题的<br><em>本地中枢</em></h1>
+    <h1>多模型答题的<br><em>本地中枢</em></h1>
     <p class="lede">
-      给网课的题目接口接一个本地中转：题库能命中的直接取，算得出来的本地算，
+      给任意答题前端的题目接口接一个本地中转：题库能命中的直接取，算得出来的本地算，
       算不出来的才交给模型<b>（默认零成本，需要时可开 DeepSeek 做最后保险）</b>，答案只保存、不提交。
     </p>
   </div>
@@ -221,28 +221,30 @@
   <section>
     <div class="sec-h reveal">
       <span class="idx">01</span><h2>答案怎么来的</h2>
-      <span class="hint">三道闸门，先便宜后贵</span>
+      <span class="hint">六层降级，先便宜后贵</span>
     </div>
     <div class="flow">
       <div class="fbox reveal">
         <div class="k">INPUT</div>
-        <div class="t">网课页面</div>
-        <div class="d">平台的 AI 答题接口把题干发过来，先判断题型：单选、多选、判断、填空、问答。</div>
+        <div class="t">答题页面</div>
+        <div class="d">前端的答题接口把题干 POST 过来，先判断题型：单选、多选、判断、填空、问答。</div>
       </div>
       <div class="fbox mid reveal">
         <div class="k">RELAY · 127.0.0.1:8765</div>
         <div class="t">本地中转</div>
         <ul class="branches">
           <li><b>本地守卫</b><i>算术、单位、时钟、年龄，规则直接算</i></li>
-          <li><b>免费题库</b><i>聚合源命中原题，交叉校验选项</i></li>
+          <li><b>本地引擎</b><i>数学、数据结构、概率、网络，通用解法</i></li>
+          <li><b>指纹尺子</b><i>1964 道已核实题压成指纹表，命中即答</i></li>
+          <li><b>免费题库</b><i>聚合源命中原题，言溪仲裁分歧，交叉校验选项</i></li>
           <li><b>双模型</b><i>两个免费模型并发，一致即采</i></li>
-          <li><b>言溪仲裁</b><i>分歧时第三方站队，不站队就退回</i></li>
+          <li><b>DeepSeek</b><i>可选保险，仍分歧就返回空串</i></li>
         </ul>
       </div>
       <div class="fbox reveal">
         <div class="k">OUTPUT</div>
         <div class="t">只保存</div>
-        <div class="d">答案回给页面填入，由平台的 save 标记决定存或不存。系统自身从不调用提交接口。</div>
+        <div class="d">答案原样返回给调用方，写不写进页面由它决定。系统自身从不调用任何提交接口。</div>
       </div>
     </div>
   </section>
@@ -255,7 +257,7 @@
     <div class="three">
       <div class="pt reveal">
         <div class="t">只保存，不提交</div>
-        <div class="d">接口只把答案交回去，提交动作完全由平台侧控制。答案错了最坏情况是“填错一题”，不会自动交卷。</div>
+        <div class="d">接口只把答案交回去，提交动作完全由调用方控制。答案错了最坏情况是“填错一题”，不会自动交卷。</div>
       </div>
       <div class="pt reveal">
         <div class="t">题库答案要过校验</div>
@@ -276,11 +278,11 @@
     <div class="honest reveal">
       <div class="t">先说不足</div>
       <p>
-        真实网课页面还没有做过端到端实测，现在的接口格式是按平台行为模拟的——这是最大的盲区。
+        只在一种真实在线答题页面上跑过端到端实测，其余平台是按接口格式对接的，行为差异仍是盲区。
         图片公式题、以及从没见过的问法，覆盖也还不完整。
       </p>
       <p>
-        <b>但已经压过的部分很稳：</b>累计 11.5 万道题、连续 7 小时无中断，真正答错 0 道；
+        <b>但已经压过的部分很稳：</b>累计 200 万道以上、连续 7 小时无中断，本地通道真正答错 0 道；
         边界测试专门往没覆盖的角落怼，抓到 18 处问题并全部修完，修完再用上万道题回归，仍然 0 错。
       </p>
     </div>

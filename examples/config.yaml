@@ -1,0 +1,17 @@
+# tikuAdapter 自定义题库配置：把已改版的 EveryAPI（原 icodef）接回来
+# 用法：
+#   1. 到 https://q.icodef.com/user/login 注册并登录
+#   2. 打开 https://q.icodef.com/user/token （菜单“API KEY(原Token信息)”），复制自己的 token
+#   3. 把下面 URL 里的 YOUR_EVERYAPI_TOKEN 替换成你复制的 token
+#   4. 把本文件放到 tikuAdapter.exe 同一目录，重启 tikuAdapter 即生效
+# 注意：EveryAPI 返回的选项字母是它自己题库的位置，不能直接用；
+#       这里提取的是答案“内容”，由小管家再映射到本地选项，避免错位。
+api:
+- name: 'EveryAPI'
+  enable: true
+  url: https://q.icodef.com/api/v1/q/${question}?token=YOUR_EVERYAPI_TOKEN
+  method: GET
+  headers:
+  - key: Content-Type
+    value: application/json
+  answer: 'data.correct.#.content'

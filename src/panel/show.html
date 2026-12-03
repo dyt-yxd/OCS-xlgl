@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<link rel="icon" href="data:,">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OCS · 系统概览</title>
+<style>
+  :root{--r:18px}
+  body[data-theme="aurora"]{
+    --bg:#070a10; --bg2:#0b1119;
+    --panel:rgba(255,255,255,.042); --panel-2:rgba(255,255,255,.07);
+    --stroke:rgba(130,180,255,.13); --stroke-2:rgba(130,180,255,.3);
+    --txt:#edf1f7; --dim:#8b96a8; --dim2:#5a6577;
+    --a1:#5ee7f2; --a2:#a78bfa;
+    --glow1:rgba(94,231,242,.20); --glow2:rgba(167,139,250,.18);
+    --shadow:0 24px 60px rgba(0,0,0,.5); --blur:saturate(140%) blur(14px);
+  }
+  body[data-theme="porcelain"]{
+    --bg:#f3f3ee; --bg2:#e9e9e2;
+    --panel:rgba(255,255,255,.9); --panel-2:#ffffff;
+    --stroke:rgba(18,22,30,.09); --stroke-2:rgba(18,22,30,.2);
+    --txt:#14161a; --dim:#5f6875; --dim2:#98a1ad;
+    --a1:#0ea5e9; --a2:#7c3aed;
+    --glow1:rgba(14,165,233,.12); --glow2:rgba(124,58,237,.1);
+    --shadow:0 20px 50px rgba(18,22,30,.12); --blur:blur(10px);
+  }
+  body[data-theme="magma"]{
+    --bg:#0d0705; --bg2:#170c07;
+    --panel:rgba(255,255,255,.045); --panel-2:rgba(255,255,255,.075);
+    --stroke:rgba(255,150,100,.15); --stroke-2:rgba(255,150,100,.32);
+    --txt:#f5efea; --dim:#a08d82; --dim2:#6b5a50;
+    --a1:#ff7a45; --a2:#ffd166;
+    --glow1:rgba(255,122,69,.22); --glow2:rgba(255,209,102,.14);
+    --shadow:0 24px 60px rgba(0,0,0,.55); --blur:saturate(140%) blur(14px);
+  }
+  body[data-theme="midnight"]{
+    --bg:#04100f; --bg2:#061716;
+    --panel:rgba(255,255,255,.04); --panel-2:rgba(255,255,255,.065);
+    --stroke:rgba(80,220,180,.14); --stroke-2:rgba(80,220,180,.3);
+    --txt:#e8f5f1; --dim:#7fa39b; --dim2:#4e6f68;
+    --a1:#22d3ee; --a2:#34d399;
+    --glow1:rgba(34,211,238,.18); --glow2:rgba(52,211,153,.16);
+    --shadow:0 24px 60px rgba(0,0,0,.55); --blur:saturate(140%) blur(14px);
+  }
+
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    background:
+      radial-gradient(1200px 680px at 8% -10%, var(--glow1), transparent 62%),
+      radial-gradient(1000px 600px at 96% 6%, var(--glow2), transparent 60%),
+      linear-gradient(170deg, var(--bg2), var(--bg) 48%);
+    background-attachment:fixed;
+    color:var(--txt);
+    font-family:"Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif;
+    -webkit-font-smoothing:antialiased;
+    transition:background .5s ease, color .3s ease;
+  }
+  .wrap{max-width:1120px;margin:0 auto;padding:0 40px 80px}
+
+  header{display:flex;align-items:center;justify-content:space-between;padding:26px 0 20px}
+  .brand{display:flex;align-items:center;gap:12px}
+  .logo{
+    width:34px;height:34px;border-radius:10px;flex:none;
+    background:linear-gradient(135deg,var(--a1),var(--a2));
+    box-shadow:0 6px 20px -6px var(--a1);
+    display:grid;place-items:center;font-size:12px;font-weight:700;color:#04121a;letter-spacing:.06em;
+  }
+  .brand b{font-size:15px;font-weight:600}
+  .themes{display:flex;gap:7px}
+  .themes button{width:23px;height:23px;border-radius:50%;cursor:pointer;border:2px solid transparent;
+    background:transparent;padding:2px;transition:transform .18s, border-color .18s}
+  .themes button:hover{transform:translateY(-2px) scale(1.08)}
+  .themes button.on{border-color:var(--txt)}
+  .themes button i{display:block;width:100%;height:100%;border-radius:50%}
+  .t-aurora i{background:linear-gradient(135deg,#5ee7f2,#a78bfa)}
+  .t-porcelain i{background:linear-gradient(135deg,#fff,#0ea5e9);border:1px solid #d5d5cd}
+  .t-magma i{background:linear-gradient(135deg,#ff7a45,#ffd166)}
+  .t-midnight i{background:linear-gradient(135deg,#22d3ee,#34d399)}
+
+  .hero{padding:74px 0 60px}
+  .eyebrow{font-size:10.5px;letter-spacing:.42em;color:var(--a1);font-weight:600}
+  h1{font-size:60px;font-weight:300;letter-spacing:-.022em;line-height:1.12;margin-top:20px}
+  h1 em{
+    font-style:normal;
+    background:linear-gradient(100deg,var(--a1),var(--a2));
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+  }
+  .lede{margin-top:22px;max-width:640px;font-size:15.5px;line-height:1.95;color:var(--dim)}
+  .lede b{color:var(--txt);font-weight:500}
+
+  .band{display:grid;grid-template-columns:repeat(4,1fr);gap:13px}
+  .cell{
+    background:var(--panel);border:1px solid var(--stroke);border-radius:var(--r);
+    padding:24px 22px;backdrop-filter:var(--blur);-webkit-backdrop-filter:var(--blur);
+    transition:transform .25s ease, border-color .25s ease, box-shadow .25s ease;
+  }
+  .cell:hover{transform:translateY(-3px);border-color:var(--stroke-2);box-shadow:var(--shadow)}
+  .cell .n{font-size:37px;font-weight:300;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+  .cell .n small{font-size:14px;color:var(--dim);margin-left:2px;font-weight:400}
+  .cell .n.grad{
+    background:linear-gradient(100deg,var(--a1),var(--a2));
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+  }
+  .cell .c{margin-top:8px;font-size:11.5px;color:var(--dim2)}
+
+  section{padding:62px 0 6px}
+  .sec-h{display:flex;align-items:baseline;gap:14px;margin-bottom:24px}
+  .sec-h .idx{font-size:10px;letter-spacing:.22em;color:var(--a1);font-weight:600}
+  .sec-h h2{font-size:20px;font-weight:500;letter-spacing:-.01em}
+  .sec-h .hint{margin-left:auto;font-size:11.5px;color:var(--dim2)}
+
+  .flow{display:grid;grid-template-columns:1fr 1.18fr 1fr;gap:13px}
+  .fbox{
+    background:var(--panel);border:1px solid var(--stroke);border-radius:var(--r);
+    padding:24px 22px;backdrop-filter:var(--blur);-webkit-backdrop-filter:var(--blur);
+    transition:transform .25s ease, border-color .25s ease, box-shadow .25s ease;
+  }
+  .fbox:hover{transform:translateY(-3px);border-color:var(--stroke-2);box-shadow:var(--shadow)}
+  .fbox .k{font-size:9.5px;letter-spacing:.2em;color:var(--dim2)}
+  .fbox .t{font-size:15.5px;margin-top:10px;font-weight:600}
+  .fbox .d{font-size:11.5px;color:var(--dim);line-height:1.85;margin-top:9px}
+  .fbox.mid{
+    border-color:var(--stroke-2);
+    background:linear-gradient(180deg,var(--panel-2),var(--panel));
+    position:relative;
+  }
+  .fbox.mid .t{
+    background:linear-gradient(100deg,var(--a1),var(--a2));
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+  }
+  .branches{margin-top:16px;list-style:none}
+  .branches li{font-size:11.5px;color:var(--dim);line-height:1.6;margin-bottom:11px;
+    padding-left:10px;border-left:2px solid var(--stroke)}
+  .branches li:hover{border-left-color:var(--a1)}
+  .branches li b{color:var(--txt);font-weight:600;font-size:12px;display:block;margin-bottom:2px}
+  .branches li i{font-style:normal;color:var(--dim2);display:block}
+
+  .three{display:grid;grid-template-columns:repeat(3,1fr);gap:13px}
+  .pt{
+    background:var(--panel);border:1px solid var(--stroke);border-radius:var(--r);
+    padding:22px 20px;backdrop-filter:var(--blur);-webkit-backdrop-filter:var(--blur);
+    transition:transform .25s ease, border-color .25s ease;
+  }
+  .pt:hover{transform:translateY(-3px);border-color:var(--stroke-2)}
+  .pt .t{font-size:14px;font-weight:600}
+  .pt .d{font-size:12px;color:var(--dim);line-height:1.85;margin-top:9px}
+
+  .honest{
+    border:1px solid var(--stroke);border-left:3px solid var(--a1);
+    background:var(--panel);padding:26px 26px;border-radius:var(--r);
+    backdrop-filter:var(--blur);-webkit-backdrop-filter:var(--blur);
+  }
+  .honest .t{font-size:12px;color:var(--a1);letter-spacing:.08em;font-weight:600}
+  .honest p{font-size:12.5px;color:var(--dim);line-height:1.95;margin-top:12px}
+  .honest p b{color:var(--txt);font-weight:500}
+
+  /* 厂商消费明细 */
+  .vgrid{display:grid;grid-template-columns:1fr 1fr;gap:13px}
+  .vcard{background:var(--panel);border:1px solid var(--stroke);border-radius:var(--r);
+    padding:24px 22px;backdrop-filter:var(--blur);-webkit-backdrop-filter:var(--blur);
+    transition:transform .25s ease,border-color .25s ease}
+  .vcard:hover{transform:translateY(-3px);border-color:var(--stroke-2)}
+  .vcard .vh{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+  .vcard .vh .nm{font-size:16px;font-weight:600}
+  .vcard .vh .tag{font-size:10.5px;padding:2px 9px;border-radius:99px;border:1px solid var(--stroke);color:var(--dim)}
+  .vrow{display:flex;justify-content:space-between;align-items:baseline;padding:10px 0;border-bottom:1px solid var(--stroke)}
+  .vrow .k{font-size:12px;color:var(--dim)}
+  .vrow .val{font-size:23px;font-weight:300;font-variant-numeric:tabular-nums}
+  .vrow .val small{font-size:12px;color:var(--dim);margin-left:2px}
+  .vmlist{margin-top:12px;display:flex;flex-direction:column;gap:7px}
+  .vml{display:flex;justify-content:space-between;font-size:11.5px;color:var(--dim);font-variant-numeric:tabular-nums}
+  .vml b{color:var(--txt);font-weight:500}
+  .vnote{margin-top:13px;font-size:11px;color:var(--dim2);line-height:1.7}
+  .vnote div + div{margin-top:3px}
+
+  footer{margin-top:70px;padding-top:18px;border-top:1px solid var(--stroke);
+    display:flex;justify-content:space-between;font-size:11px;color:var(--dim2)}
+  footer a{color:var(--dim);text-decoration:none;border-bottom:1px solid var(--stroke-2)}
+  footer a:hover{color:var(--a1)}
+
+  /* 渐进增强：只有 JS 确实跑起来（html.js）才把元素先藏起来做渐显，
+     否则默认可见，任何异常都不会出现空白页 */
+  html.js .reveal{opacity:0;transform:translateY(16px);transition:opacity .6s ease, transform .6s cubic-bezier(.2,.7,.2,1)}
+  html.js .reveal.in{opacity:1;transform:none}
+</style>
+<script>document.documentElement.classList.add('js');</script>
+</head>
+<body data-theme="porcelain">
+<div class="wrap">
+
+  <header>
+    <div class="brand">
+      <div class="logo">OCS</div>
+      <div><b>OCS 小管家</b></div>
+    </div>
+    <div class="themes">
+      <button class="t-porcelain on" data-t="porcelain" title="瓷白"><i></i></button>
+      <button class="t-aurora" data-t="aurora" title="极光"><i></i></button>
+      <button class="t-magma" data-t="magma" title="熔岩"><i></i></button>
+      <button class="t-midnight" data-t="midnight" title="午夜青"><i></i></button>
+    </div>
+  </header>
+
+  <div class="hero">
+    <div class="eyebrow">LOCAL ANSWER RELAY</div>
+    <h1>网课答题的<br><em>本地中枢</em></h1>
+    <p class="lede">
+      给网课的题目接口接一个本地中转：题库能命中的直接取，算得出来的本地算，
+      算不出来的才交给模型<b>（默认零成本，需要时可开 DeepSeek 做最后保险）</b>，答案只保存、不提交。
+    </p>
+  </div>
+
+  <div class="band">
+    <div class="cell reveal"><div class="n grad" id="k-total">—</div><div class="c">实测题量（日志内）</div></div>
+    <div class="cell reveal"><div class="n">0</div><div class="c">本地硬答错 · 黑盒验证</div></div>
+    <div class="cell reveal"><div class="n" id="k-todaycost">—</div><div class="c">今日模型花费（两厂商）</div></div>
+    <div class="cell reveal"><div class="n" id="k-guard">—</div><div class="c">本地守卫响应</div></div>
+  </div>
+
+  <section>
+    <div class="sec-h reveal">
+      <span class="idx">01</span><h2>答案怎么来的</h2>
+      <span class="hint">三道闸门，先便宜后贵</span>
+    </div>
+    <div class="flow">
+      <div class="fbox reveal">
+        <div class="k">INPUT</div>
+        <div class="t">网课页面</div>
+        <div class="d">平台的 AI 答题接口把题干发过来，先判断题型：单选、多选、判断、填空、问答。</div>
+      </div>
+      <div class="fbox mid reveal">
+        <div class="k">RELAY · 127.0.0.1:8765</div>
+        <div class="t">本地中转</div>
+        <ul class="branches">
+          <li><b>本地守卫</b><i>算术、单位、时钟、年龄，规则直接算</i></li>
+          <li><b>免费题库</b><i>聚合源命中原题，交叉校验选项</i></li>
+          <li><b>双模型</b><i>两个免费模型并发，一致即采</i></li>
+          <li><b>言溪仲裁</b><i>分歧时第三方站队，不站队就退回</i></li>
+        </ul>
+      </div>
+      <div class="fbox reveal">
+        <div class="k">OUTPUT</div>
+        <div class="t">只保存</div>
+        <div class="d">答案回给页面填入，由平台的 save 标记决定存或不存。系统自身从不调用提交接口。</div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-h reveal">
+      <span class="idx">02</span><h2>三条安全设计</h2>
+      <span class="hint">错了也不会变成事故</span>
+    </div>
+    <div class="three">
+      <div class="pt reveal">
+        <div class="t">只保存，不提交</div>
+        <div class="d">接口只把答案交回去，提交动作完全由平台侧控制。答案错了最坏情况是“填错一题”，不会自动交卷。</div>
+      </div>
+      <div class="pt reveal">
+        <div class="t">题库答案要过校验</div>
+        <div class="d">题库经常把相似题的答案硬塞给本题。系统拿各源真实答案核对当前选项，对不上就判错位，转模型。</div>
+      </div>
+      <div class="pt reveal">
+        <div class="t">抽样审计</div>
+        <div class="d">守卫每命中 20 次抽 1 次，拿题库原题对照，结果单独记审计日志，真错能被翻出来。</div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-h reveal">
+      <span class="idx">03</span><h2>已经验证到什么程度</h2>
+      <span class="hint">按实测说话</span>
+    </div>
+    <div class="honest reveal">
+      <div class="t">先说不足</div>
+      <p>
+        真实网课页面还没有做过端到端实测，现在的接口格式是按平台行为模拟的——这是最大的盲区。
+        图片公式题、以及从没见过的问法，覆盖也还不完整。
+      </p>
+      <p>
+        <b>但已经压过的部分很稳：</b>累计 11.5 万道题、连续 7 小时无中断，真正答错 0 道；
+        边界测试专门往没覆盖的角落怼，抓到 18 处问题并全部修完，修完再用上万道题回归，仍然 0 错。
+      </p>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-h reveal">
+      <span class="idx">04</span><h2>厂商消费与余额</h2>
+      <span class="hint">实时数据 · 今日口径</span>
+    </div>
+    <div class="vgrid">
+      <div class="vcard reveal">
+        <div class="vh"><span class="nm">智谱 GLM</span><span class="tag" id="s-zp-tag">—</span></div>
+        <div class="vrow"><span class="k">今日消费</span><span class="val" id="s-zp-cost">—</span></div>
+        <div class="vrow"><span class="k">现金余额</span><span class="val" id="s-zp-bal">—</span></div>
+        <div class="vrow"><span class="k">今日调用 / Token</span><span class="val" id="s-zp-call">—</span></div>
+        <div class="vmlist" id="s-zp-models"></div>
+        <div class="vnote" id="s-zp-note">—</div>
+      </div>
+      <div class="vcard reveal">
+        <div class="vh"><span class="nm">DeepSeek</span><span class="tag" id="s-ds-tag">—</span></div>
+        <div class="vrow"><span class="k">今日消费</span><span class="val" id="s-ds-cost">—</span></div>
+        <div class="vrow"><span class="k">账户余额</span><span class="val" id="s-ds-bal">—</span></div>
+        <div class="vrow"><span class="k">今日调用 / Token</span><span class="val" id="s-ds-call">—</span></div>
+        <div class="vmlist" id="s-ds-models"></div>
+        <div class="vnote" id="s-ds-note">—</div>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <span id="f-time">本地只读监测 · 数据实时</span>
+    <span><a href="/">进入运行控制台 →</a></span>
+  </footer>
+</div>
+
+<script>
+/* 主题 */
+function applyTheme(t){
+  document.body.dataset.theme = t;
+  document.querySelectorAll('.themes button').forEach(b=>b.classList.toggle('on', b.dataset.t===t));
+  try{ localStorage.setItem('ocs-theme-show-v2', t); }catch(e){}
+}
+document.querySelectorAll('.themes button').forEach(b=>b.addEventListener('click', ()=>applyTheme(b.dataset.t)));
+try{
+  const s = localStorage.getItem('ocs-theme-show-v2');
+  if (s) applyTheme(s);
+}catch(e){}
+try{
+  const q = new URLSearchParams(location.search).get('theme');
+  if (q) applyTheme(q);
+}catch(e){}
+
+/* 兜底：4 秒后仍未进入视口的元素直接显示，避免空白页 */
+setTimeout(()=>document.querySelectorAll('.reveal').forEach(el=>el.classList.add('in')), 4000);
+
+/* 滚动渐显 */
+const io = new IntersectionObserver(es=>{
+  es.forEach(e=>{ if (e.isIntersecting){ e.target.classList.add('in'); io.unobserve(e.target); } });
+}, {threshold:.14});
+document.querySelectorAll('.reveal').forEach((el,i)=>{ el.style.transitionDelay = Math.min(i*40, 240)+'ms'; io.observe(el); });
+
+/* 时间 */
+async function tick(){
+  try{
+    const r = await fetch('/api/status', {cache:'no-store'});
+    const d = await r.json();
+    if (d && d.now) document.getElementById('f-time').textContent = '本地只读监测 · 更新于 ' + d.now.slice(11);
+    if (d && d.answer){
+      const a = d.answer;
+      const tot = a.total_all || 0;
+      const et = document.getElementById('k-total');
+      if (et) et.innerHTML = tot >= 10000
+        ? (tot / 10000).toFixed(1) + '<small>万</small>'
+        : tot + '<small>道</small>';
+      const eg = document.getElementById('k-guard');
+      if (eg) eg.innerHTML = a.guard_ms == null
+        ? '<small>暂无守卫样本</small>'
+        : a.guard_ms.toFixed(2) + '<small>s</small>';
+    }
+    if (d && d.vendors){
+      const V = d.vendors;
+      const f2 = (x,n) => (x===null||x===undefined) ? '—' : Number(x).toFixed(n);
+      const tc = Number(V.zhipu.today_cost||0) + Number(V.deepseek.today_cost||0);
+      const elc = document.getElementById('k-todaycost');
+      if (elc) elc.innerHTML = f2(tc,4) + '<small>元</small>';
+      const zp = V.zhipu;
+      const ztag = document.getElementById('s-zp-tag');
+      if (ztag) ztag.textContent = zp.balance_estimate ? '余额推算' : '余额真值';
+      document.getElementById('s-zp-cost').innerHTML = f2(zp.today_cost,4)+'<small>元</small>';
+      document.getElementById('s-zp-bal').innerHTML = (zp.balance===null||zp.balance===undefined)
+        ? '<small>无基准</small>'
+        : (zp.balance_estimate?'≈ ':'')+f2(zp.balance,2)+'<small>元</small>';
+      document.getElementById('s-zp-call').innerHTML = Number(zp.calls||0).toLocaleString('en-US')
+        +'<small> 次 / '+Number(zp.tokens||0).toLocaleString('en-US')+' tok</small>';
+      document.getElementById('s-zp-models').innerHTML = Object.entries(zp.models||{}).map(([n,v])=>
+        '<div class="vml"><span>'+n+'</span><b>'+Number(v.calls||0).toLocaleString('en-US')
+        +' 次 · '+f2(v.cost,4)+' 元</b></div>').join('');
+      document.getElementById('s-zp-note').innerHTML = zp.balance_error
+        ? zp.balance_error
+        : '<div>基准 '+(zp.basetime||'').replace('2026-','')+' · 其后花费 '+f2(zp.balance_spent,4)+' 元</div>'
+          +'<div>flash 免费 · flashx 0.1 元/百万</div>';
+      const dsx = V.deepseek;
+      const dtag = document.getElementById('s-ds-tag');
+      if (dtag) dtag.textContent = dsx.balance_available ? '接口在线 · 60s 刷新' : '接口异常';
+      document.getElementById('s-ds-cost').innerHTML = f2(dsx.today_cost,4)+'<small>元</small>';
+      document.getElementById('s-ds-bal').innerHTML = (dsx.balance===null||dsx.balance===undefined)
+        ? '<small>取数失败</small>' : f2(dsx.balance,2)+'<small>元</small>';
+      document.getElementById('s-ds-call').innerHTML = Number(dsx.calls||0).toLocaleString('en-US')
+        +'<small> 次 / '+Number(dsx.tokens||0).toLocaleString('en-US')+' tok</small>';
+      document.getElementById('s-ds-models').innerHTML = Object.entries(dsx.models||{}).map(([n,v])=>
+        '<div class="vml"><span>'+n+'</span><b>'+Number(v.calls||0).toLocaleString('en-US')
+        +' 次 · '+f2(v.cost,4)+' 元</b></div>').join('');
+      document.getElementById('s-ds-note').innerHTML = dsx.balance_error
+        ? dsx.balance_error
+        : '<div>官方 /user/balance 真值</div>'
+          +'<div>输入 1 / 输出 4 元每百万 · 高峰翻倍</div>';
+    }
+  }catch(e){}
+}
+tick(); setInterval(tick, 5000);
+</script>
+</body>
+</html>

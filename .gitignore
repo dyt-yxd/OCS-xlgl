@@ -1,0 +1,36 @@
+# ---- 凭证：绝不要提交 ----
+zhipu_key.txt
+yanxi_token.txt
+deepseek_key.txt
+*_key.txt
+*.token
+*.secret
+env.txt
+
+# ---- 运行时产物 ----
+*.log
+*.log.*
+answer_memory.db*
+answer_count_*.json
+zhipu_balance.txt
+usage/
+__pycache__/
+*.pyc
+*.pyo
+
+# ---- 题库数据（体积大且涉及版权，只留指纹尺子）----
+*.jsonl
+_题库尺子.jsonl
+题库/
+
+# ---- 编辑器与系统 ----
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ---- 构建产物 ----
+dist/
+build/
+*.zip

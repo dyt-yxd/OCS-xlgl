@@ -1,0 +1,1535 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<link rel="icon" href="data:,">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OCS · 系统沙盘</title>
+<style>
+  :root{
+    --bg:#04070d;
+    --line:rgba(94,231,242,.16);
+    --line2:rgba(94,231,242,.34);
+    --txt:#e7f1f8;
+    --dim:#7c8fa4;
+    --dim2:#48596d;
+    --cy:#5ee7f2;
+    --pu:#a78bfa;
+    --mg:#f472b6;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;overflow:hidden}
+  body{
+    background:var(--bg);color:var(--txt);
+    font-family:"Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif;
+    font-size:13px;-webkit-font-smoothing:antialiased;
+  }
+  body::before{
+    content:"";position:fixed;inset:0;pointer-events:none;z-index:1;
+    background:
+      radial-gradient(900px 520px at 50% 8%, rgba(94,231,242,.10), transparent 62%),
+      radial-gradient(700px 480px at 82% 88%, rgba(167,139,250,.10), transparent 65%);
+  }
+
+  #app{
+    position:relative;z-index:2;height:100%;
+    display:grid;grid-template-columns:216px 1fr 292px;
+    grid-template-rows:64px 1fr 64px;
+    gap:0;
+  }
+
+  /* 顶栏 */
+  header{
+    grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;
+    padding:0 22px;border-bottom:1px solid var(--line);
+    background:linear-gradient(180deg, rgba(6,12,20,.94), rgba(4,7,13,.72));
+    backdrop-filter:blur(10px);
+  }
+  .brand{display:flex;align-items:center;gap:12px}
+  .logo{
+    width:32px;height:32px;border-radius:9px;flex:none;
+    background:linear-gradient(135deg,var(--cy),var(--pu));
+    box-shadow:0 0 22px -4px var(--cy);
+    display:grid;place-items:center;font-size:11px;font-weight:800;color:#03121a;letter-spacing:.05em;
+  }
+  .brand b{font-size:15.5px;font-weight:600;letter-spacing:.01em;display:block;line-height:1.25}
+  .brand span{font-size:9px;letter-spacing:.2em;color:var(--dim2);display:block}
+  .statusbar{display:flex;align-items:center;gap:22px}
+  .st{display:flex;align-items:center;gap:7px;font-size:11.5px;color:var(--dim)}
+  .led{width:7px;height:7px;border-radius:50%;background:var(--dim2)}
+  .led.on{background:#4ade80;box-shadow:0 0 10px #4ade80}
+  .led.off{background:#fb7185;box-shadow:0 0 10px #fb7185}
+  .stat{display:flex;align-items:center;gap:8px}
+  .stat i{width:1px;height:22px;background:var(--line)}
+  .stat .n{font-size:19px;font-weight:300;font-variant-numeric:tabular-nums;
+    background:linear-gradient(100deg,var(--cy),var(--pu));
+    -webkit-background-clip:text;background-clip:text;color:transparent}
+  .stat .l{font-size:10px;color:var(--dim2);letter-spacing:.12em}
+
+  /* 左清单 */
+  aside.left{
+    border-right:1px solid var(--line);padding:18px 14px;
+    background:linear-gradient(180deg, rgba(6,12,20,.5), transparent);
+    overflow:auto;
+  }
+  .pt{font-size:9.5px;letter-spacing:.22em;color:var(--dim2);margin:0 0 12px 4px}
+  .item{
+    display:flex;align-items:center;gap:9px;padding:9px 10px;border-radius:9px;
+    cursor:pointer;border:1px solid transparent;margin-bottom:5px;
+    transition:background .18s ease, border-color .18s ease, transform .18s ease;
+  }
+  .item:hover{background:rgba(94,231,242,.055);border-color:var(--line)}
+  .item.on{background:rgba(94,231,242,.1);border-color:var(--line2)}
+  .item .ix{width:18px;height:18px;border-radius:5px;flex:none;display:grid;place-items:center;
+    font-size:9px;font-weight:700;color:#03121a;background:linear-gradient(135deg,var(--cy),var(--pu))}
+  .item .nm{font-size:12.5px}
+  .item .sub{font-size:10px;color:var(--dim2);margin-left:auto;font-variant-numeric:tabular-nums}
+
+  /* 舞台 */
+  main{position:relative;overflow:hidden}
+  canvas{display:block;width:100%;height:100%}
+  .hintbox{
+    position:absolute;left:18px;bottom:18px;font-size:10.5px;color:var(--dim2);
+    line-height:1.8;pointer-events:none;
+  }
+  .tag-corner{
+    position:absolute;right:18px;top:16px;text-align:right;pointer-events:none;
+    font-size:10px;color:var(--dim2);letter-spacing:.14em;line-height:1.9;
+  }
+  .tag-corner b{display:block;font-size:11px;color:var(--cy);letter-spacing:.18em;margin-bottom:3px}
+  .alarm{
+    position:absolute;left:50%;top:16px;transform:translateX(-50%);
+    font-size:11px;letter-spacing:.2em;color:var(--cy);
+    border:1px solid var(--line);border-radius:99px;padding:4px 14px;
+    background:rgba(4,10,16,.7);opacity:0;transition:opacity .3s ease;
+  }
+  .alarm.on{opacity:.95}
+
+  /* 右详情 */
+  aside.right{
+    border-left:1px solid var(--line);padding:18px 16px;overflow:auto;
+    background:linear-gradient(180deg, rgba(6,12,20,.5), transparent);
+  }
+  .dname{font-size:16px;font-weight:600;margin-top:6px}
+  .dcode{font-size:9.5px;letter-spacing:.2em;color:var(--cy);margin-top:4px}
+  .ddesc{font-size:11.5px;color:var(--dim);line-height:1.85;margin-top:12px}
+  .dp{font-size:11px;color:var(--dim);line-height:1.92;margin:0 0 9px}
+  .dsec{margin-top:18px}
+  .dsec .h{font-size:9.5px;letter-spacing:.18em;color:var(--dim2);margin-bottom:8px}
+  .kv{display:flex;justify-content:space-between;align-items:baseline;
+    padding:7px 0;border-bottom:1px solid rgba(94,231,242,.08);font-size:11.5px}
+  .kv span{color:var(--dim);flex:none}
+  .kv b{font-variant-numeric:tabular-nums;font-weight:500;font-size:12.5px}
+  .kv b.hi{color:var(--cy)}
+  .kv.spec b{max-width:64%;text-align:right;word-break:break-word;
+    font-size:11.5px;color:var(--txt)}
+  .bar{height:4px;border-radius:2px;background:rgba(94,231,242,.1);margin-top:10px;overflow:hidden}
+  .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--cy),var(--pu));transition:width .6s ease}
+
+  /* 底部 */
+  footer{
+    grid-column:1/-1;display:flex;align-items:center;justify-content:center;gap:9px;
+    border-top:1px solid var(--line);
+    background:linear-gradient(0deg, rgba(6,12,20,.94), rgba(4,7,13,.72));
+    backdrop-filter:blur(10px);
+  }
+  .btn{
+    font-family:inherit;font-size:11.5px;color:var(--dim);cursor:pointer;
+    background:rgba(94,231,242,.04);border:1px solid var(--line);
+    border-radius:8px;padding:8px 15px;letter-spacing:.02em;
+    transition:all .18s ease;
+  }
+  .btn:hover{color:var(--txt);border-color:var(--line2);background:rgba(94,231,242,.1)}
+  .btn.on{color:#03121a;border-color:transparent;font-weight:600;
+    background:linear-gradient(120deg,var(--cy),var(--pu));box-shadow:0 0 18px -6px var(--cy)}
+  .btn.danger{color:#ffb4a2;border-color:rgba(255,150,120,.3)}
+  .btn.danger:hover{background:rgba(255,120,90,.14);color:#ffd2c6}
+  .sep{width:1px;height:22px;background:var(--line);margin:0 6px}
+  footer a{font-size:11px;color:var(--dim2);text-decoration:none;margin-left:8px}
+  footer a:hover{color:var(--cy)}
+
+  /* 载入 */
+  .boot{
+    position:fixed;inset:0;z-index:9;background:var(--bg);display:grid;place-items:center;
+    transition:opacity .5s ease;
+  }
+  .boot.in{opacity:0;pointer-events:none}
+  .boot .box{text-align:center}
+  .boot .ring{
+    width:44px;height:44px;border-radius:50%;margin:0 auto 16px;
+    border:2px solid rgba(94,231,242,.18);border-top-color:var(--cy);
+    animation:spin .9s linear infinite;
+  }
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .boot p{font-size:11.5px;color:var(--dim2);letter-spacing:.16em}
+  .boot .err{margin-top:14px;font-size:11.5px;color:#fb7185;line-height:1.7;max-width:320px}
+</style>
+</head>
+<body>
+
+<div id="app">
+  <header>
+    <div class="brand">
+      <div class="logo">OCS</div>
+      <div><b>系统沙盘</b><span>3D / REAL-TIME</span></div>
+    </div>
+    <div class="statusbar">
+      <div class="st"><span class="led" id="led-relay"></span>答题服务 8765</div>
+      <div class="st"><span class="led" id="led-tiku"></span>题库 8060</div>
+      <div class="stat"><i></i><div><div class="n" id="top-total">—</div><div class="l">TODAY</div></div></div>
+    </div>
+  </header>
+
+  <aside class="left">
+    <div class="pt">组件清单 / MODULES</div>
+    <div id="list"></div>
+  </aside>
+
+  <main id="stage">
+    <canvas id="cv"></canvas>
+    <div class="alarm" id="alarm">点火 · 核心能量上升</div>
+    <div class="tag-corner">
+      <b>RELAY SANDBOX</b>
+      拖拽旋转 · 滚轮缩放<br>点击模块查看参数
+    </div>
+    <div class="hintbox">
+      本地默认零成本 · 只保存不提交<br>数据每 3 秒同步一次<br>
+      全部几何体由代码程序化生成，不依赖任何外部模型文件
+    </div>
+  </main>
+
+  <aside class="right" id="detail">
+    <div class="dcode">OVERVIEW / 6 MODULES</div>
+    <div class="dname">系统总览</div>
+    <div class="ddesc">一套完全跑在本机的网课答题辅助系统。题目从平台进来，按「本地规则 → 免费题库 → 双模型 → DeepSeek 保险」依次尝试，第一处给出可信答案就停；前三级默认零成本，DeepSeek 只在都失效时兜底。</div>
+    <div class="dsec">
+      <div class="h">实时数据</div>
+      <div class="kv"><span>今日作答</span><b class="hi" id="d-total">—</b></div>
+      <div class="kv"><span>本地守卫命中</span><b id="d-guard">—</b></div>
+      <div class="kv"><span>题库命中</span><b id="d-tiku">—</b></div>
+      <div class="kv"><span>模型调用</span><b id="d-model">—</b></div>
+      <div class="kv"><span>平均耗时</span><b id="d-avg">—</b></div>
+      <div class="kv"><span>P95 耗时</span><b id="d-p95">—</b></div>
+      <div class="bar"><i id="d-bar"></i></div>
+    </div>
+  </aside>
+
+  <footer>
+    <button class="btn" id="b-rot">自动旋转</button>
+    <button class="btn" id="b-exp">拆解结构</button>
+    <button class="btn danger" id="b-fire">点火</button>
+    <span class="sep"></span>
+    <button class="btn" id="b-reset">视角复位</button>
+    <a href="/show">简洁版 →</a>
+  </footer>
+</div>
+
+<div class="boot" id="boot">
+  <div class="box">
+    <div class="ring"></div>
+    <p>正在构建立体场景</p>
+    <div class="err" id="boot-err"></div>
+  </div>
+</div>
+
+<script src="/lib/three.min.js"></script>
+<script src="/lib/shaders/CopyShader.js"></script>
+<script src="/lib/shaders/LuminosityHighPassShader.js"></script>
+<script src="/lib/postprocessing/EffectComposer.js"></script>
+<script src="/lib/postprocessing/RenderPass.js"></script>
+<script src="/lib/postprocessing/ShaderPass.js"></script>
+<script src="/lib/postprocessing/UnrealBloomPass.js"></script>
+<script>
+/* 调试期：脚本任何一步抛错都直接显示出来，不然只看到 boot 遮罩不动 */
+window.onerror = function(msg, src, line, col){
+  const b = document.getElementById('boot-err');
+  if (b) b.textContent = 'ERR: ' + msg + '  [行 ' + line + ']';
+  return false;
+};
+/* ============ 基础 ============ */
+const stage = document.getElementById('stage');
+const canvas = document.getElementById('cv');
+let renderer, scene, camera;
+try{
+  renderer = new THREE.WebGLRenderer({canvas, antialias:true, alpha:false, powerPreference:'high-performance'});
+}catch(e){
+  document.getElementById('boot-err').textContent = '当前浏览器未启用 WebGL，无法显示 3D 场景。可点右上角进入简洁版。';
+  throw e;
+}
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+renderer.setClearColor(0x04070d, 1);
+/* 颜色按线性直出：此前同时开 sRGB 输出编码会把深色整体提亮一档，导致深灰显示成浅灰白 */
+renderer.outputEncoding = THREE.LinearEncoding;
+/* 色调映射：把高光压回去，暗部拉出层次，这是“不发白”的关键 */
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.22;
+
+scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x04070d, 0.020);
+camera = new THREE.PerspectiveCamera(52, 1, 0.1, 300);
+
+/* ============ 光照 ============ */
+scene.add(new THREE.AmbientLight(0x7f9cb8, 0.55));
+const key = new THREE.DirectionalLight(0xe6f6ff, 2.5); key.position.set(8, 14, 10); scene.add(key);
+const rim = new THREE.DirectionalLight(0x8fa8ff, 1.6); rim.position.set(-10, 6, -8); scene.add(rim);
+const fill = new THREE.DirectionalLight(0x4fd2e0, 0.16); fill.position.set(2, -4, 12); scene.add(fill);
+/* 背光勾边：让形体有轮廓，不至于糊成一片 */
+const back = new THREE.DirectionalLight(0x9fd4ff, 0.8); back.position.set(-4, 10, -14); scene.add(back);
+const coreLight = new THREE.PointLight(0xff9a40, 1.05, 26, 2); coreLight.position.set(0, 2.2, 0); scene.add(coreLight);
+
+/* ============ 环境反射（金属真实感的关键） ============ */
+/* 用 6 面 canvas 立方体贴图代替 PMREMGenerator.fromScene：
+   反射效果一样有（顶部亮、侧面上紫下青），但不用整场重烘焙，
+   软件渲染/低端显卡也不会卡死。 */
+(function env(){
+  const face = (top, mid, bot, band) => {
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const g = c.getContext('2d');
+    const lg = g.createLinearGradient(0, 0, 0, 64);
+    lg.addColorStop(0, top); lg.addColorStop(.5, mid); lg.addColorStop(1, bot);
+    g.fillStyle = lg; g.fillRect(0, 0, 64, 64);
+    if (band){ g.fillStyle = band; g.fillRect(0, 42, 64, 12); }  // 模拟远处灯带
+    return c;
+  };
+  const faces = [
+    face('#1d3550', '#16304a', '#060a12', '#5ee7f2'),  // +x 右：青灯带
+    face('#1d2a50', '#152544', '#060a12', '#7a5cff'),  // -x 左：紫灯带
+    face('#6f9ab5', '#4a7390', '#20303f', null),       // +y 顶：冷白主光（压暗一档）
+    face('#0a121c', '#070d15', '#03060a', null),       // -y 底
+    face('#2b4a63', '#1c3348', '#070d15', '#9fd8ff'),  // +z 前
+    face('#16283c', '#101e30', '#050a11', null)        // -z 后
+  ];
+  const tex = new THREE.CubeTexture(faces);
+  tex.needsUpdate = true;
+  scene.environment = tex;
+})();
+
+/* ============ 后处理：Bloom 让发光真的散光 ============ */
+const QS = new URLSearchParams(location.search);
+let composer = null, bloomPass = null;
+/* 检测软件渲染：SwiftShader / llvmpipe 跑 Bloom 会卡死，必须自动避开 */
+let isSoftware = false;
+try{
+  const gl0 = renderer.getContext();
+  const dbg = gl0.getExtension('WEBGL_debug_renderer_info');
+  if (dbg){
+    const gpuName = String(gl0.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '');
+    isSoftware = /SwiftShader|llvmpipe|Software|Basic Render/i.test(gpuName);
+  }
+}catch(e){ isSoftware = false; }
+/* bloom=1 强制开，bloom=0 强制关；不写参数时，真机自动开、软件渲染自动关 */
+const wantBloom = QS.get('bloom') === '0' ? false
+                : (QS.get('bloom') === '1' ? true : !isSoftware);
+if (wantBloom){
+  try{
+    composer = new THREE.EffectComposer(renderer);
+    composer.addPass(new THREE.RenderPass(scene, camera));
+    bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(1, 1), 0.62, 0.55, 0.82);
+    composer.addPass(bloomPass);
+  }catch(e){
+    composer = null; bloomPass = null;
+  }
+}
+
+/* 程序生成的分缝贴图：面板格线 + 细微噪点，让大面不再是一整片纯色 */
+function panelTex(){
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const x = c.getContext('2d');
+  x.fillStyle = '#e6ecf2'; x.fillRect(0, 0, 256, 256);
+  x.strokeStyle = 'rgba(16,24,32,.92)'; x.lineWidth = 2;
+  for (let i = 0; i <= 4; i++){
+    const p = i * 64;
+    x.beginPath(); x.moveTo(p, 0); x.lineTo(p, 256); x.stroke();
+    x.beginPath(); x.moveTo(0, p); x.lineTo(256, p); x.stroke();
+  }
+  // 缝边的一点亮边，模拟钣金倒角取光
+  x.strokeStyle = 'rgba(255,255,255,.5)'; x.lineWidth = 1;
+  for (let i = 0; i < 4; i++){
+    const p = i * 64 + 2;
+    x.beginPath(); x.moveTo(p, 0); x.lineTo(p, 256); x.stroke();
+  }
+  for (let i = 0; i < 2200; i++){
+    const g = 120 + Math.random() * 130;
+    x.fillStyle = 'rgba(' + g + ',' + g + ',' + g + ',.3)';
+    x.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(2, 2);
+  t.anisotropy = 4;
+  return t;
+}
+const TEX_PANEL = panelTex();
+
+/* 接触阴影贴图：径向渐变，中心实、边缘全透明，零图片文件 */
+function shadowTex(){
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const x = c.getContext('2d');
+  const g = x.createRadialGradient(64, 64, 2, 64, 64, 63);
+  g.addColorStop(0, 'rgba(0,0,0,.62)');
+  g.addColorStop(.42, 'rgba(0,0,0,.34)');
+  g.addColorStop(.75, 'rgba(0,0,0,.10)');
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  x.fillStyle = g;
+  x.beginPath(); x.arc(64, 64, 63, 0, Math.PI * 2); x.fill();
+  const t = new THREE.CanvasTexture(c);
+  return t;
+}
+const SHADOW_TEX = shadowTex();
+/* 底座：不受光材质，避免被主光和环境球洗成白板，中性深灰 */
+const PAD_MAT = new THREE.MeshBasicMaterial({color:0x23262b});
+const PAD_TOP = new THREE.MeshBasicMaterial({color:0x0c0e12});
+/* 状态灯：亮/待机两档，不受光，保证在任何角度都能看清 */
+const LAMP_ON  = new THREE.MeshBasicMaterial({color:0xc4f2ff});
+const LAMP_OFF = new THREE.MeshBasicMaterial({color:0x1b2a36});
+
+/* ============ 材质：分四档，不再全场一个质感 ============ */
+const M = {
+  /* 一档 哑光漆：大面壳体，占画面最多，中性深灰不带蓝 */
+  paint:    new THREE.MeshStandardMaterial({color:0x2e3338, map:TEX_PANEL,
+              roughnessMap:TEX_PANEL, metalness:.10, roughness:.86}),
+  paintLt:  new THREE.MeshStandardMaterial({color:0x424850, map:TEX_PANEL,
+              roughnessMap:TEX_PANEL, metalness:.13, roughness:.76}),
+  /* 二档 亮金属：管件、法兰、边条，中性钢色，只有小面积 */
+  metal:    new THREE.MeshStandardMaterial({color:0x5a6068, metalness:.92, roughness:.28,
+              envMapIntensity:.8}),
+  /* 三档 暗金属：底座、支架、缝槽，近黑压暗部 */
+  metalDark:new THREE.MeshStandardMaterial({color:0x161a1f, metalness:.22, roughness:.78}),
+  /* 镜面档：极少数小件用，专门制造高光点，数量不超过 5% */
+  chrome:   new THREE.MeshStandardMaterial({color:0x8b9098, metalness:1.0, roughness:.2,
+              envMapIntensity:1.0}),
+  /* 铜色：能量管线、反应堆斜管，暖色金属，和冷蓝对冲 */
+  copper:   new THREE.MeshStandardMaterial({color:0xb07a3e, metalness:.95, roughness:.34,
+              envMapIntensity:.9}),
+  /* 台面：流水线基座，中性近黑，冷蓝靠灯光打出来 */
+  deck:     new THREE.MeshStandardMaterial({color:0x151920, metalness:.04, roughness:.95}),
+  /* 四档 玻璃/操作面 */
+  glass:    new THREE.MeshStandardMaterial({color:0x0d2230, metalness:.18, roughness:.08,
+              transparent:true, opacity:.40, side:THREE.DoubleSide}),
+  /* 冷发光：入口、地面、非能量部件用 */
+  glow:     new THREE.MeshBasicMaterial({color:0x6fd8e8, transparent:true, opacity:.52}),
+  /* 暖发光：反应堆核心专用，画面唯一暖色焦点 */
+  glowHot:  new THREE.MeshBasicMaterial({color:0xff9a3c, transparent:true, opacity:.62}),
+  glowPu:   new THREE.MeshBasicMaterial({color:0x9a86d8, transparent:true, opacity:.46}),
+  edge:     new THREE.LineBasicMaterial({color:0x2f5568, transparent:true, opacity:.18}),
+  edgePu:   new THREE.LineBasicMaterial({color:0x7a6aa8, transparent:true, opacity:.26}),
+  halo: new THREE.MeshBasicMaterial({color:0x5ee7f2, transparent:true, opacity:.032,
+        blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide}),
+  haloHot: new THREE.MeshBasicMaterial({color:0xff8a28, transparent:true, opacity:.05,
+        blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide}),
+  pipe: new THREE.MeshBasicMaterial({color:0x26465c, transparent:true, opacity:.34}),
+  /* 警示橙：全画面占比压到 5% 以内 */
+  warn: new THREE.MeshStandardMaterial({color:0xd4671f, metalness:.3, roughness:.6,
+          emissive:0x8a3a08, emissiveIntensity:.45}),
+};
+
+/* 环境反射统一压到 1/3：环境球偏亮，不压的话所有中性材质都会被反射洗成灰白
+   镜面档要保留高强度，它是画面里唯一的高光来源 */
+Object.values(M).forEach(m=>{
+  if (m.isMeshStandardMaterial && m !== M.chrome) m.envMapIntensity = .34;
+});
+
+/* 程序生成光晕贴图，不依赖任何外部素材 */
+function glowTex(r,g,b){
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const x = c.getContext('2d');
+  const gr = x.createRadialGradient(64,64,0, 64,64,64);
+  gr.addColorStop(0,    'rgba('+r+','+g+','+b+',1)');
+  gr.addColorStop(.25,  'rgba('+r+','+g+','+b+',.55)');
+  gr.addColorStop(.55,  'rgba('+r+','+g+','+b+',.16)');
+  gr.addColorStop(1,    'rgba('+r+','+g+','+b+',0)');
+  x.fillStyle = gr; x.fillRect(0,0,128,128);
+  const t = new THREE.CanvasTexture(c);
+  t.needsUpdate = true;
+  return t;
+}
+const SPR = {
+  cy: new THREE.SpriteMaterial({map:glowTex(125,240,255), transparent:true,
+        blending:THREE.AdditiveBlending, depthWrite:false}),
+  pu: new THREE.SpriteMaterial({map:glowTex(185,163,255), transparent:true,
+        blending:THREE.AdditiveBlending, depthWrite:false}),
+  /* 暖橙：反应堆核心专用，和冷蓝地面形成冷暖对立 */
+  hot: new THREE.SpriteMaterial({map:glowTex(255,150,60), transparent:true,
+        blending:THREE.AdditiveBlending, depthWrite:false}),
+};
+
+/* 环状辉光贴图：中心透明、中段一圈亮、外缘散开。
+   给底座光环和地面光池共用，做出"光从环带往外扩散"的效果 */
+function ringGlowTex(r,g,b){
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const x = c.getContext('2d');
+  const gr = x.createRadialGradient(128,128,0, 128,128,128);
+  gr.addColorStop(0,   'rgba('+r+','+g+','+b+',0)');
+  gr.addColorStop(.28, 'rgba('+r+','+g+','+b+',.04)');
+  gr.addColorStop(.44, 'rgba('+r+','+g+','+b+',.38)');
+  gr.addColorStop(.53, 'rgba('+r+','+g+','+b+',.78)');
+  gr.addColorStop(.60, 'rgba('+r+','+g+','+b+',.52)');
+  gr.addColorStop(.72, 'rgba('+r+','+g+','+b+',.18)');
+  gr.addColorStop(.88, 'rgba('+r+','+g+','+b+',.04)');
+  gr.addColorStop(1,   'rgba('+r+','+g+','+b+',0)');
+  x.fillStyle = gr; x.fillRect(0,0,256,256);
+  const t = new THREE.CanvasTexture(c);
+  t.needsUpdate = true;
+  return t;
+}
+/* 冷蓝环带（底座用）和更宽的冷蓝天光池（地面用） */
+const TEX_RING_COLD = ringGlowTex(70,165,235);
+const TEX_POOL_COLD = glowTex(48,120,190);
+
+/* ============ 工具 ============ */
+function edges(mesh, mat){
+  const g = new THREE.EdgesGeometry(mesh.geometry, 28);
+  return new THREE.LineSegments(g, mat || M.edge);
+}
+function tag(group, id){
+  group.userData.mod = id;
+  group.traverse(o=>{ if(o.isMesh) o.userData.mod = id; });
+  return group;
+}
+
+const MODS = {};          // id -> {group, base, dir, meta}
+const pickables = [];     // 供 raycast
+const GROUND_GLOW = [];   // 底座冷蓝光环，主循环统一做脉动
+const DUCT_OBJS = [];     // 走线槽零件，拆解时淡出（拆开了就不该还连着）
+
+/* 螺栓环：axis='z' 竖直圆盘，'y' 水平环 */
+function boltRing(r, n, size, mat, axis){
+  const g = new THREE.Group();
+  for(let i=0;i<n;i++){
+    const a = i / n * Math.PI * 2;
+    const b = new THREE.Mesh(new THREE.CylinderGeometry(size, size, size*2.2, 6), mat || M.metal);
+    if (axis === 'y'){ b.position.set(Math.cos(a)*r, 0, Math.sin(a)*r); }
+    else { b.position.set(Math.cos(a)*r, Math.sin(a)*r, 0); b.rotation.x = Math.PI/2; }
+    g.add(b);
+  }
+  return g;
+}
+
+/* ============ 1 入口舱 ============ */
+function buildEntry(){
+  const g = new THREE.Group();
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(1.55, .13, 14, 56), M.metal);
+  g.add(ring, edges(ring));
+  // 前后法兰 + 螺栓
+  [.17, -.17].forEach(z=>{
+    const f = new THREE.Mesh(new THREE.TorusGeometry(1.66, .052, 10, 64), M.metalDark);
+    f.position.z = z; g.add(f);
+  });
+  g.add(boltRing(1.66, 14, .045, M.metalDark, 'z'));
+  // 内圈涡轮叶片（真正有厚度的斜片）
+  for(let i=0;i<18;i++){
+    const a = i/18*Math.PI*2;
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(.44,.74,.04), M.metalDark);
+    blade.position.set(Math.cos(a)*1.02, Math.sin(a)*1.02, -.05);
+    blade.rotation.z = a + Math.PI/2 + .3;
+    g.add(blade);
+  }
+  // 内格栅
+  for(let k=-1;k<=1;k++){
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(1.95,.035,.035), M.metal);
+    bar.position.set(0, k*.4, .19); g.add(bar);
+  }
+  const drum = new THREE.Mesh(new THREE.CylinderGeometry(1.5,1.5,.55,40,1,true), M.metalDark);
+  drum.rotation.x = Math.PI/2; g.add(drum, edges(drum));
+  const lensMat = new THREE.MeshBasicMaterial({color:0x2fd6ea, transparent:true, opacity:.5,
+    blending:THREE.AdditiveBlending, depthWrite:false});
+  const lens = new THREE.Mesh(new THREE.CircleGeometry(.9, 40), lensMat);
+  lens.position.z = .3; g.add(lens);
+  const sp = new THREE.Sprite(SPR.cy.clone());
+  sp.scale.set(2.0,2.0,1); sp.position.z = .35; g.add(sp);
+  const halo = new THREE.Mesh(new THREE.SphereGeometry(1.9,24,18), M.halo);
+  g.add(halo);
+  // 外圈刻度块
+  for(let i=0;i<12;i++){
+    const a = i/12*Math.PI*2;
+    const t = new THREE.Mesh(new THREE.BoxGeometry(.06,.2,.12), M.metalDark);
+    t.position.set(Math.cos(a)*1.8, Math.sin(a)*1.8, 0);
+    t.rotation.z = a; g.add(t);
+  }
+  g.position.set(-11, 0, 0);
+  g.rotation.y = -Math.PI/2;
+  return g;
+}
+
+/* ============ 2 核心 ============ */
+function buildCore(){
+  const g = new THREE.Group();
+  // 外壳做成发光线框，让内部能量透出来，而不是被实体壳挡住
+  const shell = new THREE.Mesh(new THREE.IcosahedronGeometry(1.62, 1),
+    new THREE.MeshBasicMaterial({color:0xffb066, wireframe:true, transparent:true,
+      opacity:.18, blending:THREE.AdditiveBlending, depthWrite:false}));
+  g.add(shell);
+  const inner = new THREE.Mesh(new THREE.IcosahedronGeometry(.92, 1),
+    new THREE.MeshBasicMaterial({color:0xff7a1e, transparent:true, opacity:.42,
+      blending:THREE.AdditiveBlending, depthWrite:false}));
+  g.add(inner);
+  /* 中央白热球：全画面最亮的点，模拟反应堆烧到发白的核心 */
+  const coreHot = new THREE.Mesh(new THREE.SphereGeometry(.52, 28, 22),
+    new THREE.MeshBasicMaterial({color:0xfff3dd}));
+  g.add(coreHot);
+  const coreHot2 = new THREE.Mesh(new THREE.SphereGeometry(.72, 24, 18),
+    new THREE.MeshBasicMaterial({color:0xff9a3c, transparent:true, opacity:.55,
+      blending:THREE.AdditiveBlending, depthWrite:false}));
+  g.add(coreHot2);
+  const halo = new THREE.Mesh(new THREE.SphereGeometry(1.86, 26, 20), M.haloHot);
+  g.add(halo);
+  const sp = new THREE.Sprite(SPR.hot.clone());
+  sp.scale.set(4.4, 4.4, 1);
+  g.add(sp);
+  /* 核心主体：纯代码建模的多层同心机械环（不依赖任何外部模型文件） */
+  for (let t = 0; t < 2; t++){
+    const rad = .74 + t * .18;
+    const ringCage = new THREE.Group();
+    for (let i = 0; i < 12; i++){
+      const a = i / 12 * Math.PI * 2;
+      const rib = new THREE.Mesh(new THREE.BoxGeometry(.05, rad * 1.6, .07), M.chrome);
+      rib.position.set(Math.cos(a) * rad, 0, Math.sin(a) * rad);
+      rib.rotation.y = -a;
+      ringCage.add(rib);
+    }
+    ringCage.rotation.x = t * .62;
+    ringCage.rotation.z = t * .4;
+    ringCage.userData.spin = [0, .28 - t * .09, 0];
+    g.add(ringCage);
+  }
+  // 核心两侧的管线接口
+  for (const sx of [-1, 1]){
+    const port = new THREE.Mesh(new THREE.CylinderGeometry(.13, .16, .34, 12), M.metalDark);
+    port.rotation.z = Math.PI / 2;
+    port.position.set(sx * .88, 0, 0);
+    g.add(port, edges(port));
+  }
+  // 两圈环绕能量环
+  const ringA = new THREE.Mesh(new THREE.TorusGeometry(2.02, .028, 8, 80), M.glowHot);
+  ringA.rotation.x = Math.PI / 2.15;
+  ringA.userData.spin = [0.9, 0, 0.35];
+  const ringB = new THREE.Mesh(new THREE.TorusGeometry(1.78, .03, 8, 72), M.chrome);
+  ringB.rotation.x = Math.PI / 1.65;
+  ringB.rotation.z = 1.1;
+  ringB.userData.spin = [-0.7, 0.6, 0];
+  g.add(ringA, ringB);
+  // 三根支撑（带底座法兰）
+  for(let i=0;i<3;i++){
+    const a = i/3*Math.PI*2 + Math.PI/6;
+    const strut = new THREE.Mesh(new THREE.CylinderGeometry(.07,.1,2.5,10), M.copper);
+    strut.position.set(Math.cos(a)*1.75, -1.5, Math.sin(a)*1.75);
+    strut.lookAt(0, 3.2, 0);
+    g.add(strut);
+    const pad = new THREE.Mesh(new THREE.CylinderGeometry(.22,.26,.1,12), M.metalDark);
+    pad.position.set(Math.cos(a)*2.34, -2.6, Math.sin(a)*2.34);
+    g.add(pad);
+  }
+  // 三圈浑天仪式骨架环（工业感关键）
+  for(let i=0;i<3;i++){
+    const r = new THREE.Mesh(new THREE.TorusGeometry(1.7, .062, 8, 64), M.metalDark);
+    r.rotation.x = Math.PI/2;
+    r.rotation.y = i * Math.PI/3;
+    g.add(r);
+  }
+  // 赤道法兰 + 螺栓
+  const eq = new THREE.Mesh(new THREE.TorusGeometry(2.0, .05, 8, 64), M.metal);
+  eq.rotation.x = Math.PI/2.2; g.add(eq, edges(eq, M.edgePu));
+  const eqB = boltRing(2.02, 24, .04, M.metalDark, 'y');
+  eqB.rotation.x = Math.PI/2.2; g.add(eqB);
+  // 底座
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(1.15,1.35,.22,32), M.metalDark);
+  base.position.y = -2.78; g.add(base, edges(base));
+  for(let i=0;i<10;i++){
+    const a = i/10*Math.PI*2;
+    const fin = new THREE.Mesh(new THREE.BoxGeometry(.5,.16,.06), M.metalDark);
+    fin.position.set(Math.cos(a)*1.05, -2.66, Math.sin(a)*1.05);
+    fin.rotation.y = -a; g.add(fin);
+  }
+  g.position.set(-5.5, 0, 0);
+  return g;
+}
+
+/* ============ 3 本地守卫 ============ */
+function buildGuard(){
+  const g = new THREE.Group();
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(1.35,1.5,.16,32), M.metalDark);
+  g.add(base, edges(base));
+  for(let x=-1;x<=1;x++){
+    for(let z=-1;z<=1;z++){
+      const b = new THREE.Mesh(new THREE.BoxGeometry(.5,.5,.5), M.paint);
+      b.position.set(x*.72, .34, z*.72);
+      g.add(b, edges(b, M.edge));
+      if(Math.abs(x)+Math.abs(z)===0){
+        const l = new THREE.Mesh(new THREE.BoxGeometry(.22,.22,.22), M.glow);
+        l.position.set(0,.34,0); g.add(l);
+      }
+    }
+  }
+  // 底座散热片
+  for(let i=0;i<12;i++){
+    const a = i/12*Math.PI*2;
+    const fin = new THREE.Mesh(new THREE.BoxGeometry(.46,.14,.05), M.metalDark);
+    fin.position.set(Math.cos(a)*1.28, .06, Math.sin(a)*1.28);
+    fin.rotation.y = -a; g.add(fin);
+  }
+  g.position.set(0, 0, 0);
+  return g;
+}
+
+/* ============ 4 题库 ============ */
+function buildTiku(){
+  const g = new THREE.Group();
+  for(let i=0;i<3;i++){
+    const d = new THREE.Mesh(new THREE.CylinderGeometry(.98,.98,.3,36), M.paint);
+    d.position.y = i*.44;
+    g.add(d, edges(d, i===1 ? M.edgePu : M.edge));
+    // 盘体边缘法兰
+    const fr = new THREE.Mesh(new THREE.TorusGeometry(.99,.035,8,44), M.metalDark);
+    fr.rotation.x = Math.PI/2; fr.position.y = i*.44 + .15; g.add(fr);
+    // 正面指示灯
+    const led = new THREE.Mesh(new THREE.BoxGeometry(.1,.04,.03), M.glow);
+    led.position.set(0, i*.44 + .15, .86); g.add(led);
+  }
+  const core = new THREE.Mesh(new THREE.CylinderGeometry(.62,.62,1.34,28,1,true), M.glow);
+  core.position.y = .44; core.material = M.glowPu; g.add(core);
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(1.2,1.2,.1,32), M.metalDark);
+  base.position.y = -.22; g.add(base);
+  g.position.set(4.5, 0, 0);
+  return g;
+}
+
+/* ============ 5 双模型 ============ */
+function buildModel(){
+  const g = new THREE.Group();
+  const t1 = new THREE.Mesh(new THREE.TetrahedronGeometry(.92), M.metal);
+  t1.position.set(-.5,.45,0); g.add(t1, edges(t1));
+  const t2 = new THREE.Mesh(new THREE.TetrahedronGeometry(.92), M.metal);
+  t2.position.set(.62,-.2,0); t2.rotation.y = Math.PI; g.add(t2, edges(t2, M.edgePu));
+  const c1 = new THREE.Mesh(new THREE.TetrahedronGeometry(.34), M.glow);
+  c1.position.copy(t1.position); g.add(c1);
+  const c2 = new THREE.Mesh(new THREE.TetrahedronGeometry(.34), M.glowPu);
+  c2.position.copy(t2.position); g.add(c2);
+  [c1, c2].forEach((c, i)=>{
+    const sp = new THREE.Sprite((i ? SPR.pu : SPR.cy).clone());
+    sp.scale.set(2.4, 2.4, 1); sp.position.copy(c.position);
+    g.add(sp);
+  });
+  // 连接杆
+  const rod = new THREE.Mesh(new THREE.CylinderGeometry(.05,.05,1.1,8), M.metalDark);
+  rod.rotation.z = Math.PI/2.4; rod.position.set(.06,.1,0); g.add(rod);
+  g.position.set(9, 0, 0);  return g;
+}
+
+/* ============ 6 出口舱 ============ */
+function buildSave(){
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(1.05,1.05,2.3,36,1,true), M.paint);
+  body.rotation.z = Math.PI/2; g.add(body, edges(body));
+  const cap1 = new THREE.Mesh(new THREE.SphereGeometry(1.05, 26, 18, 0, Math.PI*2, 0, Math.PI/2), M.metalDark);
+  cap1.rotation.z = -Math.PI/2; cap1.position.x = -1.15; g.add(cap1, edges(cap1));
+  const cap2 = cap1.clone(); cap2.rotation.z = Math.PI/2; cap2.position.x = 1.15; g.add(cap2);
+  const door = new THREE.Mesh(new THREE.TorusGeometry(.95,.06,10,48), M.metalDark);
+  door.rotation.y = Math.PI/2; door.position.x = 1.16; g.add(door, edges(door, M.edgePu));
+  // 舱体加固筋
+  [-.62, 0, .62].forEach(x=>{
+    const rib = new THREE.Mesh(new THREE.TorusGeometry(1.07,.045,8,48), M.metal);
+    rib.rotation.y = Math.PI/2; rib.position.x = x; g.add(rib);
+  });
+  // 舱门螺栓
+  for(let i=0;i<10;i++){
+    const a = i/10*Math.PI*2;
+    const b = new THREE.Mesh(new THREE.CylinderGeometry(.04,.04,.12,6), M.metal);
+    b.rotation.z = Math.PI/2; b.position.set(1.18, Math.cos(a)*.95, Math.sin(a)*.95);
+    g.add(b);
+  }
+  // 侧向管口
+  const port = new THREE.Mesh(new THREE.CylinderGeometry(.16,.16,.5,14), M.metalDark);
+  port.rotation.z = Math.PI/2; port.position.set(-.3, 1.05, .2); g.add(port, edges(port));
+  const slit = new THREE.Mesh(new THREE.CircleGeometry(.5, 32), new THREE.MeshBasicMaterial({color:0x4ade80, transparent:true, opacity:.55}));
+  slit.rotation.y = Math.PI/2; slit.position.x = 1.2; g.add(slit);
+  g.position.set(13.5, 0, 0);
+  return g;
+}
+
+/* ============ 装配 ============ */
+function addMod(id, group, meta){
+  group.userData.mod = id;
+  group.traverse(o=>{ if(o.isMesh || o.isLine){ o.userData.mod = id; } });
+  scene.add(group);
+  /* 落地：按包围盒把最低点压到基座顶面 */
+  const box = new THREE.Box3().setFromObject(group);
+  const pw = Math.max(1.5, (box.max.x - box.min.x) + .85);
+  const pd = Math.max(1.5, (box.max.z - box.min.z) + .85);
+
+  /* 底座零件单独收集：拆解时按模块位移量同步平移。
+     不做父子挂载，因为模块自身可能带旋转（入口舱 rotation.y=-90°），
+     挂进去会把底座一起转歪；只做平移最稳。 */
+  const ped = [];
+  const addPed = (o)=>{ scene.add(o); ped.push({o, home:o.position.clone()}); };
+
+  /* 模块自带小底座：面积小、不会被主光洗白，同时提供落点和阴影载体 */
+  const pad = new THREE.Mesh(new THREE.BoxGeometry(pw, .3, pd), PAD_MAT);
+  pad.position.set(group.position.x, .15, group.position.z);
+  addPed(pad);
+  const rimPad = new THREE.Mesh(new THREE.BoxGeometry(pw - .18, .06, pd - .18), PAD_TOP);
+  rimPad.position.set(group.position.x, .33, group.position.z);
+  addPed(rimPad);
+
+  /* 暖色警示条：全画面唯一的暖色，占积极小，用来把蓝灰衬出层次 */
+  [-1, 1].forEach(sgn=>{
+    const st = new THREE.Mesh(new THREE.BoxGeometry(pw * .5, .04, .075), M.warn);
+    st.position.set(group.position.x, .372, group.position.z + sgn * (pd / 2 - .05));
+    addPed(st);
+  });
+
+  /* 底座勾边：一圈细线，把板子的轮廓交代清楚，工程制图那种精度感 */
+  const padEdge = new THREE.LineSegments(
+    new THREE.EdgesGeometry(new THREE.BoxGeometry(pw, .3, pd)),
+    new THREE.LineBasicMaterial({color:0x5d86a4, transparent:true, opacity:.32})
+  );
+  padEdge.position.copy(pad.position);
+  addPed(padEdge);
+
+  /* 状态灯阵列：一排 5 颗，前两颗亮（青），其余待机（暗） */
+  {
+    const N = 5;
+    const geo = new THREE.BoxGeometry(.2, .055, .08);
+    for (let i = 0; i < N; i++){
+      const lamp = new THREE.Mesh(geo, i < 2 ? LAMP_ON : LAMP_OFF);
+      lamp.position.set(
+        group.position.x + (i - (N - 1) / 2) * .24,
+        .42,
+        group.position.z + pd / 2 - .02
+      );
+      addPed(lamp);
+    }
+  }
+
+  /* 桁架斜撑：四角各一个金属节点 + 一根斜撑，把底座从"托盘"变成安装架 */
+  [[-1,-1],[1,-1],[-1,1],[1,1]].forEach(([sx,sz])=>{
+    const x = group.position.x + sx * (pw / 2 - .13);
+    const z = group.position.z + sz * (pd / 2 - .13);
+    const node = new THREE.Mesh(new THREE.BoxGeometry(.09, .1, .09), M.chrome);
+    node.position.set(x, .37, z);
+    addPed(node);
+    const brace = new THREE.Mesh(new THREE.BoxGeometry(.06, .06, .3), M.metalDark);
+    brace.position.set(x, .31, z - sz * .16);
+    brace.rotation.x = sz * .55;
+    addPed(brace);
+  });
+
+  if (isFinite(box.min.y)) group.position.y += -box.min.y + 0.36;
+
+  /* 接触暗部：用一层更暗的薄几何压住底部，不依赖贴图透明度 */
+  const w = Math.max(.5, box.max.x - box.min.x), d = Math.max(.5, box.max.z - box.min.z);
+  const shade = new THREE.Mesh(new THREE.BoxGeometry(w + .28, .05, d + .28), PAD_TOP);
+  shade.position.set(group.position.x, .365, group.position.z);
+  addPed(shade);
+
+  /* 底座冷蓝光环：一圈从底座边缘向外扩散的辉光，是"基座光"的来源。
+     y 略低于底座底面，贴着安装面，不做悬浮。 */
+  {
+    const ring = new THREE.Mesh(
+      new THREE.PlaneGeometry(pw * 2.5, pd * 2.5),
+      new THREE.MeshBasicMaterial({map:TEX_RING_COLD, transparent:true,
+        blending:THREE.AdditiveBlending, depthWrite:false, opacity:.3})
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(group.position.x, -.02, group.position.z);
+    ring.userData.pulse = .5 + Math.random() * .06;
+    GROUND_GLOW.push(ring);
+    addPed(ring);
+  }
+
+  /* 底座零件已单独登记到 ped，下面在主循环里按模块位移量平移 */
+
+  const base = group.position.clone();
+  const dir = base.clone().setY(base.y*0.4).normalize();
+  MODS[id] = {group, base, dir, meta, expanded:false, target:base.clone(), pedestal:ped};
+  group.traverse(o=>{ if(o.isMesh) pickables.push(o); });
+  /* 底座也补上归属标记，点底座同样选中这个模块 */
+  ped.forEach(p=>{
+    if (p.o.isMesh){ p.o.userData.mod = id; pickables.push(p.o); }
+  });
+  return group;
+}
+
+addMod('entry', buildEntry(), {
+  name:'入口舱', code:'ENTRY / INPUT', desc:'网课平台的题目从这里进来。先判断题型，再决定走哪条取答案的路。',
+  detail:[
+    '系统对外只有一个接口：POST 127.0.0.1:8765/。平台把题干原文塞进 messages[0].content，题型编号放在 model 字段，返回体按 OpenAI 格式回 choices[0].message.content。',
+    '进来第一件事是判题型。判断题、单选题、多选题、填空题、编程题走的路完全不同：能算的交给本地守卫，可能是原题的先查题库，都不行才走模型。这一步不花一分钱，却是最省钱的地方。',
+    '题干里常带的杂讯——题号、分数字样、选项前缀的 A/B/C/D——在这里先剥干净，后面的环节才不会被格式问题带偏。'
+  ],
+  specs:[
+    ['接口','POST 127.0.0.1:8765/'],
+    ['入参','messages[0].content'],
+    ['题型字段','model'],
+    ['返回','choices[0].message.content'],
+    ['清洗','题号 / 分值 / 选项前缀']
+  ]
+});
+addMod('core', buildCore(), {
+  name:'中转核心', code:'CORE / 127.0.0.1:8765', desc:'整套系统的中枢。所有判断、分派、收敛都在这里完成，只保存不提交。',
+  detail:[
+    '整套系统只有这一处做统一决策。拿到题型和题干后，按「本地规则 → 免费题库 → 双模型 → DeepSeek 保险」的顺序依次尝试，第一处给出可信答案就停——不会把每条路都跑一遍，白白消耗额度。',
+    '所有分支都在 100 秒预算内收口。超时就兜底，绝不把请求挂死：平台侧有它自己的超时，我们必须比它先放弃，才算安全。',
+    '它只负责算出答案并返回，代码里没有任何一处调用平台的提交接口。存不存、交不交，始终由页面自己的 save 标记决定。',
+    '串行还是并行的取舍也在这里：确定性题走串行（快且省），模型题强制并发（两路一起发，总耗时约等于较慢的那一路）。'
+  ],
+  specs:[
+    ['监听','127.0.0.1:8765'],
+    ['分派顺序','规则 → 题库 → 模型 → DeepSeek'],
+    ['单题预算','100 s'],
+    ['超时策略','先于平台放弃'],
+    ['提交能力','无（只读）']
+  ]
+});
+addMod('guard', buildGuard(), {
+  name:'本地守卫', code:'GATE A / LOCAL RULE', desc:'算术、单位换算、代码与大学数学、英语语法这类有唯一解的题，用规则直接算，不过网络、不花钱。',
+  detail:[
+    '确定性题不值得问模型。加减乘除、单位换算、时钟夹角、年龄推算这类题有唯一解，用规则直接算，结果可验证，不是猜出来的。',
+    '这条路径完全在本机完成：不发网络请求、不消耗任何额度，单题大约 0.01 秒。它是最便宜也最靠得住的一层，命中率越高，系统越省钱、越稳。',
+    '专项模块一：大学数学引擎认 30 类题型（求导、定积分、极限、矩阵、行列式、逆矩阵、排列组合、期望、级数等）。同一套 500 道大学题从 67.2% 提到 100%，耗时 34.1 分钟降到 1.1 分钟；扩到 2000 题仍然全对。',
+    '专项模块二：英语语法守卫 10 条规则（冠词、介词搭配、词形、不规则动词、主谓一致、副词、一般过去时、被动语态、by 反身代词），只在能唯一定出字母时出手。250 道答案可核的中考真题上系统整体 88.8%，守卫自己判的 18 道全对、没有硬猜。',
+    '局限也写清楚：只认形态明确的数学和逻辑题。一旦题干有歧义、答案不唯一、或者单位约定不清，就宁可转给后面的闸门，也不拿规则硬猜。',
+    '踩过的坑：除不尽的除法、答案不唯一的题（比如心率）、无解的年龄题，早前都被规则硬给了数字。这类题现在的原则是识别出来就放弃，交给模型。',
+    '最前面还有一道"本地记忆"：同一个题面重复出现、之前存过高置信答案时直接秒回，连规则都不再跑。它只存文科、事实、英语这类固定题面；理科题不入库，每次靠守卫和引擎实时算。'
+  ],
+  specs:[
+    ['处理方式','纯本地规则'],
+    ['网络','不使用'],
+    ['单题耗时','≈ 0.01 s'],
+    ['成本','0 元'],
+    ['覆盖','算术 / 单位 / 代码 / 大学数学 / 英语语法'],
+    ['不覆盖','多解 / 歧义 / 无解题']
+  ]
+});
+addMod('tiku', buildTiku(), {
+  name:'免费题库', code:'GATE B / TIKU', desc:'聚合多个免费源找原题，命中后还要拿各源答案交叉校验，防止选项错位。',
+  detail:[
+    '聚合多个免费题库源，按题干去搜原题。命中后不直接采纳，而是把各源给的答案摆在一起比对——同一道题在不同源里经常标着不同选项，只信一个源很容易错位。',
+    '交叉校验通过才返回；任何一个源对不上，就当作没命中，转给模型。宁可多花一次模型额度，也不交一个可能错的答案。',
+    '题库服务单独跑在 8060 端口。它挂了不影响主流程，只是少了最便宜的一条路，其余照常走。',
+    '已知短板：数学公式类的图片题在大批量验证里覆盖不够，题型偏文的多，这层在理科上的实际命中率比文科低。'
+  ],
+  specs:[
+    ['服务','localhost:8060'],
+    ['策略','多源检索 + 交叉校验'],
+    ['命中判定','各源答案一致'],
+    ['失败处理','转模型，不降级'],
+    ['成本','0 元'],
+    ['短板','图片公式题覆盖低']
+  ]
+});
+addMod('model', buildModel(), {
+  name:'双模型', code:'GATE C / DUAL MODEL', desc:'两个免费模型并发作答，答案一致就采纳；分歧再交言溪仲裁，还不一致就退回主力模型；都拿不准且开启了 DeepSeek 时，由它兜底。',
+  detail:[
+    '两个免费模型并发作答：主力 glm-4-flashx-250414，兜底 glm-4-flash-250414。两路同时发，不排队。',
+    '答案一致就直接采纳，这是最可信的信号；不一致再交言溪仲裁；仲裁也给不出结论，就退回主力模型的答案，保证一定有结果返回。',
+    '并发是为了压耗时——串行会让一道难题吃掉两份预算。两路同时跑，总时间约等于较慢的那一路，而不是两路相加。',
+    '这条路径只在前面两条都没结果时才启动。主力双模型走免费额度，默认整体仍是零成本；若你开启了 DeepSeek 保险，它只在这之后作为最后一道兜底。'
+  ],
+  specs:[
+    ['主力模型','glm-4-flashx-250414'],
+    ['兜底模型','glm-4-flash-250414'],
+    ['仲裁','言溪'],
+    ['策略','并发 → 一致采纳 → 仲裁 → 主力'],
+    ['成本','免费额度'],
+    ['并发上限','6（超过易触发限流）']
+  ]
+});
+addMod('save', buildSave(), {
+  name:'只保存', code:'OUTPUT / SAVE ONLY', desc:'答案回到页面填入，由平台自己的 save 标记决定存不存。系统从不调用提交接口。',
+  detail:[
+    '答案回到页面后填进输入框，是否落库由平台自己的 save 标记决定。整个系统的代码里，没有任何一处调用平台的提交接口。',
+    '这是刻意设计的边界：答题是辅助，提交是学生的决定。系统连「帮你交」这个能力都不具备，从物理上杜绝了误提交的可能。',
+    '所以它的输出只有一种形态——把答案文本送回页面，然后什么都不做。你随时可以看着它填、也可以临时改、也可以不交。',
+    '验证方式很简单：全局搜一遍提交相关的接口名，系统里是零命中。这不是承诺，是代码事实。'
+  ],
+  specs:[
+    ['提交接口','无'],
+    ['落库决定','平台侧 save 标记'],
+    ['系统权限','只读'],
+    ['输出','答案文本 → 页面'],
+    ['可验证','全局零命中']
+  ]
+});
+
+/* ============ 管道 + 数据流（端点跟随模块，拆解时一起动） ============ */
+const flows = [];
+const pipes = [];
+
+function buildPipe(entry, a, b){
+  const mid = a.clone().add(b).multiplyScalar(.5);
+  mid.y += .5;
+  const curve = new THREE.CatmullRomCurve3([a, mid, b]);
+  const geo = new THREE.TubeGeometry(curve, 32, .115, 7, false);
+  if (entry.mesh){
+    entry.mesh.geometry.dispose();
+    entry.mesh.geometry = geo;
+  } else {
+    entry.mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+      color: entry.color, transparent:true, opacity:.42,
+      blending:THREE.AdditiveBlending, depthWrite:false
+    }));
+    scene.add(entry.mesh);
+  }
+  entry.curve = curve;
+  if (entry.flow) entry.flow.curve = curve;
+}
+
+/* 端点用「模块 id + 相对模块中心的偏移」，模块怎么动线就怎么动 */
+function pipeMod(fromId, toId, offF, offT, color, withFlow){
+  const entry = {
+    fromId, toId,
+    offF: new THREE.Vector3(offF[0], offF[1], offF[2] || 0),
+    offT: new THREE.Vector3(offT[0], offT[1], offT[2] || 0),
+    color, mesh: null, curve: null, flow: null,
+    lastA: null, lastB: null
+  };
+  buildPipe(entry, MODS[fromId].group.position.clone().add(entry.offF),
+                    MODS[toId].group.position.clone().add(entry.offT));
+
+  if (withFlow){
+    const N = 18;
+    const pos = new Float32Array(N*3);
+    const geo2 = new THREE.BufferGeometry();
+    geo2.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const pts = new THREE.Points(geo2, new THREE.PointsMaterial({
+      color: color, size:.2, transparent:true, opacity:.95,
+      blending:THREE.AdditiveBlending, depthWrite:false, sizeAttenuation:true
+    }));
+    scene.add(pts);
+    const flow = {curve: entry.curve, pts, t:0, speed:.0065 + Math.random()*.004, N};
+    flows.push(flow);
+    entry.flow = flow;
+  }
+
+  pipes.push(entry);
+  return entry;
+}
+
+pipeMod('entry', 'core', [1.9, .7], [-2.5, .5], 0x5ee7f2, true);
+pipeMod('core',  'guard',[2.5, .5], [-1.6, .3], 0x5ee7f2, true);
+pipeMod('guard', 'tiku', [1.6, .3], [-1.3, .2], 0xa78bfa, true);
+pipeMod('tiku',  'model',[1.3, .2], [-1.5, .2], 0xa78bfa, true);
+pipeMod('model', 'save', [1.5, .3], [-1.5, .5], 0x4ade80, true);
+
+/* 贯穿走线槽：填在底座之间的空档里，把六个站位在视觉上串成一条线 */
+(function duct(){
+  const order = ['entry', 'core', 'guard', 'tiku', 'model', 'save'];
+  /* 独立材质，拆解时能淡出；共享材质改 opacity 会连累别的零件 */
+  const segMat = PAD_MAT.clone(); segMat.transparent = true;
+  const lipMat = M.metalDark.clone(); lipMat.transparent = true; lipMat.opacity = 1;
+  for (let i = 0; i < order.length - 1; i++){
+    const a = MODS[order[i]].base, b = MODS[order[i + 1]].base;
+    const seg = new THREE.Mesh(new THREE.BoxGeometry(1.75, .06, .42), segMat);
+    seg.position.set((a.x + b.x) / 2, .03, (a.z + b.z) / 2);
+    scene.add(seg);
+    const lip = new THREE.Mesh(new THREE.BoxGeometry(1.75, .02, .06), lipMat);
+    lip.position.set((a.x + b.x) / 2, .075, (a.z + b.z) / 2 - .22);
+    scene.add(lip);
+    DUCT_OBJS.push({o:seg, m:segMat}, {o:lip, m:lipMat});
+  }
+})();
+
+/* ============ 星空 + 地面 ============ */
+(function stars(){
+  const N = 2400, arr = new Float32Array(N*3);
+  for(let i=0;i<N;i++){
+    const r = 55 + Math.random()*90;
+    const th = Math.random()*Math.PI*2, ph = Math.acos(2*Math.random()-1);
+    arr[i*3] = r*Math.sin(ph)*Math.cos(th);
+    arr[i*3+1] = r*Math.cos(ph)*.6;
+    arr[i*3+2] = r*Math.sin(ph)*Math.sin(th);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(arr,3));
+  scene.add(new THREE.Points(g, new THREE.PointsMaterial({
+    color:0x9fc8e6, size:.55, transparent:true, opacity:.55, sizeAttenuation:true, depthWrite:false
+  })));
+})();
+
+const grid = new THREE.GridHelper(120, 72, 0x3a7ba8, 0x1a3550);
+grid.position.y = -6.2;
+grid.material.transparent = true; grid.material.opacity = .58;
+scene.add(grid);
+
+/* 地面冷蓝光池：两层，一层大范围底光，一层沿流水线拉长的窄带。
+   让地面不再是一块纯黑，而是有冷蓝辉光，和中央暖橙核心形成冷暖对立。 */
+(function groundPool(){
+  // 大范围底光
+  const wide = new THREE.Mesh(
+    new THREE.PlaneGeometry(64, 40),
+    new THREE.MeshBasicMaterial({map:TEX_POOL_COLD, transparent:true,
+      blending:THREE.AdditiveBlending, depthWrite:false, opacity:.10})
+  );
+  wide.rotation.x = -Math.PI / 2;
+  wide.position.set(1.4, -6.16, 0);
+  scene.add(wide);
+
+  // 沿流水线的窄光带：整条产线像架在一道冷蓝光带上
+  const band = new THREE.Mesh(
+    new THREE.PlaneGeometry(40, 11),
+    new THREE.MeshBasicMaterial({map:TEX_POOL_COLD, transparent:true,
+      blending:THREE.AdditiveBlending, depthWrite:false, opacity:.14})
+  );
+  band.rotation.x = -Math.PI / 2;
+  band.position.set(1.4, -6.14, 0);
+  scene.add(band);
+
+  // 底座平面高度的低位冷蓝补光：只扫到底座下侧和阴影，不抬平整体明度
+  const g1 = new THREE.PointLight(0x3fa8e0, .55, 13, 2);
+  g1.position.set(-7, .5, 2.4); scene.add(g1);
+  const g2 = new THREE.PointLight(0x3fa8e0, .55, 13, 2);
+  g2.position.set(9, .5, -2.4); scene.add(g2);
+
+  /* 基座环带：宽光带 + 一条亮线，给地面一个"发射台"的边界。
+     光池负责氛围，环带负责结构，只有细线会显得悬空，必须有宽度才贴地。 */
+  const bandMat = new THREE.MeshBasicMaterial({color:0x62cff5, transparent:true,
+    opacity:.12, blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide});
+  [[11.1, 12.3], [18.0, 19.4]].forEach(([r0, r1], i)=>{
+    const bg = new THREE.Mesh(new THREE.RingGeometry(r0, r1, 128, 1), bandMat.clone());
+    bg.material.opacity = i ? .045 : .07;
+    bg.rotation.x = -Math.PI / 2;
+    bg.position.set(1.4, -6.12, 0);
+    scene.add(bg);
+  });
+  /* 亮线压在光带外沿，交代边界 */
+  const ringMat = new THREE.MeshBasicMaterial({color:0x9fe4ff, transparent:true,
+    opacity:.42, blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide});
+  [[12.32, .1], [19.36, .08]].forEach(([r, wd], i)=>{
+    const rg = new THREE.Mesh(new THREE.RingGeometry(r, r + wd, 128, 1), ringMat.clone());
+    rg.material.opacity = i ? .18 : .32;
+    rg.rotation.x = -Math.PI / 2;
+    rg.position.set(1.4, -6.12, 0);
+    scene.add(rg);
+  });
+
+  /* 环上的刻度短线：每 15° 一段，像发射台的定位标记 */
+  const tickMat = new THREE.MeshBasicMaterial({color:0x9fe4ff, transparent:true,
+    opacity:.34, blending:THREE.AdditiveBlending, depthWrite:false});
+  for (let i = 0; i < 24; i++){
+    const a = i / 24 * Math.PI * 2;
+    const tk = new THREE.Mesh(new THREE.PlaneGeometry(.09, .55), tickMat);
+    tk.rotation.x = -Math.PI / 2;
+    tk.rotation.z = -a;
+    tk.position.set(1.4 + Math.cos(a) * 16.2, -6.12, Math.sin(a) * 16.2);
+    scene.add(tk);
+  }
+})();
+
+/* 点火光柱 */
+const beam = new THREE.Mesh(
+  new THREE.CylinderGeometry(.15, .5, 6, 20, 1, true),
+  new THREE.MeshBasicMaterial({color:0xffa040, transparent:true, opacity:0,
+    blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide})
+);
+beam.position.set(0, 8.4, 0);
+scene.add(beam);
+const beamCore = new THREE.Mesh(
+  new THREE.CylinderGeometry(.05, .12, 6, 14, 1, true),
+  new THREE.MeshBasicMaterial({color:0xfff0d0, transparent:true, opacity:0,
+    blending:THREE.AdditiveBlending, depthWrite:false})
+);
+beamCore.position.set(0, 8.4, 0); scene.add(beamCore);
+
+/* 与核心强绑定的灯光和光柱：位置跟着核心模块走，不能写死在原点。
+   必须放在 beam / beamCore 定义之后，否则会撞上 const 的暂时性死区。 */
+(function anchorToCore(){
+  const g = MODS.core.group, p = g.position;
+  coreLight.position.set(p.x, p.y + 2.0, p.z);
+  beam.position.set(p.x, p.y + 4.9, p.z);
+  beamCore.position.set(p.x, p.y + 4.9, p.z);
+})();
+
+/* 选中光环 */
+const selRing = new THREE.Mesh(
+  new THREE.TorusGeometry(1, .03, 8, 64),
+  new THREE.MeshBasicMaterial({color:0x5ee7f2, transparent:true, opacity:0,
+    blending:THREE.AdditiveBlending, depthWrite:false})
+);
+scene.add(selRing);
+
+/* ============ 相机控制（自写轨道） ============ */
+const ctl = {theta:0.38, phi:0.86, radius:25, target:new THREE.Vector3(1.6, 1.75, 0)};
+const goal = {theta:ctl.theta, phi:ctl.phi, radius:ctl.radius, target:ctl.target.clone()};
+let dragging=false, lastX=0, lastY=0, moved=0, autoRot=false;
+
+function applyCam(){
+  const t = goal.target;
+  const sp = Math.sin(goal.phi), cp = Math.cos(goal.phi);
+  camera.position.set(
+    t.x + goal.radius * sp * Math.sin(goal.theta),
+    t.y + goal.radius * cp,
+    t.z + goal.radius * sp * Math.cos(goal.theta)
+  );
+  camera.lookAt(t);
+}
+
+canvas.addEventListener('pointerdown', e=>{
+  dragging = true; moved = 0; lastX = e.clientX; lastY = e.clientY;
+  canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener('pointermove', e=>{
+  if (!dragging) return;
+  const dx = e.clientX - lastX, dy = e.clientY - lastY;
+  lastX = e.clientX; lastY = e.clientY;
+  moved += Math.abs(dx) + Math.abs(dy);
+  goal.theta -= dx * 0.005;
+  goal.phi = Math.max(.32, Math.min(2.45, goal.phi - dy * 0.004));
+});
+canvas.addEventListener('pointerup', e=>{
+  dragging = false;
+  if (moved < 6) pickAt(e.clientX, e.clientY);
+});
+canvas.addEventListener('wheel', e=>{
+  e.preventDefault();
+  goal.radius = Math.max(11, Math.min(46, goal.radius * (1 + e.deltaY * 0.0012)));
+}, {passive:false});
+
+/* ============ 拾取 ============ */
+const ray = new THREE.Raycaster();
+const ndc = new THREE.Vector2();
+let selected = null;
+
+function pickAt(cx, cy){
+  const r = canvas.getBoundingClientRect();
+  ndc.x = ((cx - r.left) / r.width) * 2 - 1;
+  ndc.y = -((cy - r.top) / r.height) * 2 + 1;
+  ray.setFromCamera(ndc, camera);
+  const hit = ray.intersectObjects(pickables, false);
+  if (hit.length){
+    select(hit[0].object.userData.mod);
+  } else {
+    select(null);
+  }
+}
+
+function select(id){
+  selected = id;
+  document.querySelectorAll('.item').forEach(el=>el.classList.toggle('on', el.dataset.id === id));
+  renderDetail();
+  if (id && MODS[id]){
+    goal.target.copy(MODS[id].base);
+    goal.radius = 7;
+  } else {
+    goal.target.set(1.6, 1.75, 0);
+    goal.radius = 25;
+  }
+}
+
+/* ============ 拆解 / 组装 ============ */
+let exploded = false;
+let ductAlpha = 1;   // 走线槽透明度，拆解时淡出
+function applyExplode(on){
+  exploded = on;
+  Object.keys(MODS).forEach(k=>{
+    const m = MODS[k];
+    const p = m.base.clone();
+    if (on) p.add(m.dir.clone().multiplyScalar(3.2)).add(new THREE.Vector3(0, k==='core'?2.4:0.6, 0));
+    m.target.copy(p);
+  });
+  document.getElementById('b-exp').classList.toggle('on', on);
+  document.getElementById('b-exp').textContent = on ? '重新组装' : '拆解结构';
+}
+
+/* ============ 点火 ============ */
+let fireT = 0;
+function fire(){
+  fireT = 1;
+  const al = document.getElementById('alarm');
+  al.classList.add('on');
+  setTimeout(()=>al.classList.remove('on'), 2200);
+  document.getElementById('b-fire').classList.add('on');
+  setTimeout(()=>document.getElementById('b-fire').classList.remove('on'), 2200);
+}
+
+/* ============ 左侧清单 ============ */
+const list = document.getElementById('list');
+const ORDER = ['entry','core','guard','tiku','model','save'];
+const IDX = {entry:'01', core:'02', guard:'03', tiku:'04', model:'05', save:'06'};
+list.innerHTML = ORDER.map(k=>
+  '<div class="item" data-id="'+k+'"><span class="ix">'+IDX[k]+'</span>'
+  + '<span class="nm">'+MODS[k].meta.name+'</span>'
+  + '<span class="sub" data-sub="'+k+'">—</span></div>'
+).join('');
+list.addEventListener('click', e=>{
+  const it = e.target.closest('.item');
+  if (!it) return;
+  select(selected === it.dataset.id ? null : it.dataset.id);
+});
+
+/* ============ 右侧详情 ============ */
+let STATS = null;
+/* 小标题 + 段落组 */
+function sec(h, paras){
+  return '<div class="dsec"><div class="h">'+h+'</div>'
+    + paras.map(t=>'<p class="dp">'+t+'</p>').join('') + '</div>';
+}
+/* 技术参数表：值靠右，长的可换行 */
+function specTable(rows){
+  return '<div class="dsec"><div class="h">技术参数</div>'
+    + rows.map(r=>'<div class="kv spec"><span>'+r[0]+'</span><b>'+r[1]+'</b></div>').join('')
+    + '</div>';
+}
+function renderDetail(){
+  const box = document.getElementById('detail');
+  if (!selected){
+    box.innerHTML = '<div class="dcode">OVERVIEW / 6 MODULES</div>'
+      + '<div class="dname">系统总览</div>'
+      + '<div class="ddesc">一套完全跑在本机的网课答题辅助系统。题目从平台进来，按「本地规则 → 免费题库 → 双模型 → DeepSeek 保险」依次尝试，第一处给出可信答案就停；前三级默认零成本，DeepSeek 只在都失效时兜底。</div>'
+      + sec('它怎么运转', [
+        '题干进来先判题型。能算的走规则，可能是原题的查题库，都不行才走模型。各级各有明确的放弃条件：规则不确定就跳、题库对不上就跳、模型不一致就仲裁；都失效时，开了 DeepSeek 就让保险兜最后一手。',
+        '所有分支在 100 秒预算内收口，超时兜底。它只把答案送回页面，不参与提交——存不存、交不交，由平台自己的 save 标记决定。'
+      ])
+      + sec('它凭什么默认零成本', [
+        '本地规则不联网、题库走免费源、双模型用免费额度，这三处都不需要充值；DeepSeek 是可选保险，默认关闭，开了才按标准档计费。',
+        '省钱的关键不在模型便宜，在于尽可能不进模型：一道题在规则或题库里解决了，就没有任何额度消耗。'
+      ])
+      + sec('它的边界', [
+        '没有提交接口，代码里零命中。这是刻意的物理隔离，不是口头承诺。',
+        '不是万能的：真实 OCS 页面从未实测过，数学公式图片题覆盖偏低，答案不唯一的题仍可能被硬给一个数字。'
+      ])
+      + detailStats();
+    return;
+  }
+  const m = MODS[selected].meta;
+  let extra = '';
+  if (STATS){
+    const a = STATS.answer || {};
+    const by = a.by_source || {guard:0,tiku:0,model:0,arb:0};
+    const pct = v => a.total ? (v * 100 / a.total).toFixed(1) + '%' : '—';
+    if (selected === 'guard') extra = kv('今日命中', by.guard) + kv('占总作答', pct(by.guard))
+      + kv('单题耗时', '0.01 s') + note('不过网络、不调用模型，0 元；这里的命中数含本地记忆秒回。');
+    if (selected === 'tiku') extra = kv0('今日命中', by.tiku) + kv('占总作答', pct(by.tiku))
+      + kv('题库服务', STATS.svc.tiku.up ? '在线' : '离线') + note('命中后仍需交叉校验选项，对不上就转模型。');
+    if (selected === 'model') extra = kv('今日调用', by.model) + kv('占总作答', pct(by.model))
+      + kv0('言溪仲裁', by.arb) + note('两个免费模型并发，一致即采纳；开了 DeepSeek 时的兜底也计入这里。没有分歧就不会触发仲裁。');
+    if (selected === 'entry') extra = kv('今日进入', a.total) + kv('近一小时', a.last_hour) + note('题型先判定，再分流。');
+    if (selected === 'core') extra = kv('平均耗时', (a.avg||0).toFixed(2) + ' s') + kv('P95', (a.p95||0).toFixed(2) + ' s')
+      + kv('服务错误', a.err_server) + note('只管算和给，不提交。');
+    if (selected === 'save') extra = kv('今日回填', a.total) + kv('自动提交', 0) + note('提交完全由平台侧控制。');
+  }
+  let html = '<div class="dcode">'+m.code+'</div>'
+    + '<div class="dname">'+m.name+'</div>'
+    + '<div class="ddesc">'+m.desc+'</div>';
+  if (m.detail && m.detail.length) html += sec('职责与原理', m.detail);
+  if (m.specs && m.specs.length) html += specTable(m.specs);
+  html += '<div class="dsec"><div class="h">实时参数</div>'
+    + (extra || '<div class="kv"><span>等待数据</span><b>—</b></div>') + '</div>';
+  box.innerHTML = html;
+}
+function kv(k, v){ return '<div class="kv"><span>'+k+'</span><b class="hi">'+v+'</b></div>'; }
+function kv0(k, v){ return kv(k, Number(v) === 0 ? '0 <small style="opacity:.6">今日无此类流量</small>' : v); }
+function note(t){ return '<div class="ddesc" style="margin-top:10px">'+t+'</div>'; }
+function detailStats(){
+  if (!STATS) return '';
+  const a = STATS.answer || {}, by = a.by_source || {guard:0,tiku:0,model:0,arb:0};
+  return '<div class="dsec"><div class="h">实时数据</div>'
+    + kv0('今日作答', a.total)
+    + kv0('本地守卫命中', by.guard)
+    + kv0('题库命中', by.tiku)
+    + kv0('模型调用', by.model)
+    + kv('平均耗时', (a.avg||0).toFixed(2) + ' s')
+    + kv('P95 耗时', (a.p95||0).toFixed(2) + ' s')
+    + '<div class="bar"><i style="width:' + Math.min(100, (by.guard/(a.total||1)*100)).toFixed(1) + '%"></i></div></div>'
+    + vendorStats();
+}
+function vendorStats(){
+  if (!STATS || !STATS.vendors) return '';
+  const V = STATS.vendors;
+  const f3 = (x,n) => (x===null||x===undefined) ? '—' : Number(x).toFixed(n);
+  const block = (key, title) => {
+    const e = V[key];
+    let rows = kv('今日消费', f3(e.today_cost,4) + ' 元');
+    const balPref = (key==='zhipu' && e.balance_estimate) ? '≈ ' : '';
+    rows += kv('余额', (e.balance===null||e.balance===undefined) ? '—' : balPref + f3(e.balance,2) + ' 元');
+    rows += kv('调用 / Token', Number(e.calls||0).toLocaleString('en-US') + ' / ' + Number(e.tokens||0).toLocaleString('en-US'));
+    Object.entries(e.models||{}).forEach(([n,v])=>{
+      rows += kv(n, Number(v.calls||0).toLocaleString('en-US') + ' 次 · ' + f3(v.cost,4) + ' 元');
+    });
+    return '<div class="dsec" style="margin-top:12px"><div class="h">' + title + '</div>' + rows + '</div>';
+  };
+  return block('zhipu','智谱 GLM · 今日消费与余额') + block('deepseek','DeepSeek · 今日消费与余额');
+}
+
+/* ============ 数据同步 ============ */
+async function sync(){
+  try{
+    const r = await fetch('/api/status', {cache:'no-store'});
+    const d = await r.json();
+    if (!d || !d.ready) return;
+    STATS = d;
+    document.getElementById('top-total').textContent = d.answer.total;
+    document.getElementById('led-relay').className = 'led ' + (d.svc.relay.up ? 'on' : 'off');
+    document.getElementById('led-tiku').className = 'led ' + (d.svc.tiku.up ? 'on' : 'off');
+    const by = d.answer.by_source || {};
+    ORDER.forEach(k=>{
+      const el = document.querySelector('[data-sub="'+k+'"]');
+      if (!el) return;
+      let v = '—';
+      if (k === 'entry') v = d.answer.total;
+      if (k === 'core') v = (d.answer.avg||0).toFixed(2) + 's';
+      if (k === 'guard') v = by.guard;
+      if (k === 'tiku') v = by.tiku;
+      if (k === 'model') v = by.model;
+      if (k === 'save') v = d.answer.total;
+      // 0 别裸着显示：口径是“今天没走过这条链路”，不是链路挂了
+      el.textContent = (Number(v) === 0 && (k === 'guard' || k === 'tiku' || k === 'model')) ? '0 今日无' : v;
+    });
+    renderDetail();
+  }catch(e){}
+}
+
+/* ============ 按钮 ============ */
+document.getElementById('b-rot').addEventListener('click', e=>{
+  autoRot = !autoRot;
+  e.currentTarget.classList.toggle('on', autoRot);
+});
+document.getElementById('b-exp').addEventListener('click', ()=>applyExplode(!exploded));
+document.getElementById('b-fire').addEventListener('click', fire);
+document.getElementById('b-reset').addEventListener('click', ()=>{
+  goal.theta = .38; goal.phi = .86; goal.radius = 25;
+  goal.target.set(1.6, 1.75, 0);
+  select(null);
+  applyExplode(false);
+});
+
+/* ============ 尺寸 ============ */
+function resize(){
+  const w = stage.clientWidth, h = stage.clientHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / Math.max(1, h);
+  camera.updateProjectionMatrix();
+  if (composer) composer.setSize(w, h);
+  if (bloomPass && bloomPass.setSize) bloomPass.setSize(w, h);
+}
+window.addEventListener('resize', resize);
+
+/* ============ 主循环 ============ */
+const clock = new THREE.Clock();
+let booted = false;
+
+function loop(){
+  requestAnimationFrame(loop);
+  const dt = Math.min(.05, clock.getDelta());
+  const t = clock.elapsedTime;
+
+  if (autoRot && !dragging) goal.theta += dt * .12;
+
+  // 相机阻尼
+  ctl.theta += (goal.theta - ctl.theta) * .085;
+  ctl.phi += (goal.phi - ctl.phi) * .085;
+  ctl.radius += (goal.radius - ctl.radius) * .085;
+  ctl.target.lerp(goal.target, .085);
+  applyCam();
+
+  // 模块展开动画
+  Object.keys(MODS).forEach(k=>{
+    const m = MODS[k];
+    m.group.position.lerp(m.target, .09);
+    /* 底座跟着模块一起走：只平移，不旋转，避免被模块自身旋转带歪 */
+    if (m.pedestal){
+      const dx = m.group.position.x - m.base.x;
+      const dy = m.group.position.y - m.base.y;
+      const dz = m.group.position.z - m.base.z;
+      for (let i = 0; i < m.pedestal.length; i++){
+        const p = m.pedestal[i];
+        p.o.position.set(p.home.x + dx, p.home.y + dy, p.home.z + dz);
+      }
+    }
+  });
+
+  /* 走线槽淡出：拆解时底座各自飞走，中间这些连接件留在原地会像散落杂物 */
+  ductAlpha += ((exploded ? 0 : 1) - ductAlpha) * .1;
+  for (let i = 0; i < DUCT_OBJS.length; i++){
+    const d = DUCT_OBJS[i];
+    d.m.opacity = ductAlpha;
+    d.o.visible = ductAlpha > .02;
+  }
+
+  // 点火光柱 / 核心点光源：每帧跟随核心当前位置（拆解时核心会飞出去）
+  {
+    const cp = MODS.core.group.position;
+    coreLight.position.set(cp.x, cp.y + 2.0, cp.z);
+    beam.position.set(cp.x, cp.y + 4.9, cp.z);
+    beamCore.position.set(cp.x, cp.y + 4.9, cp.z);
+  }
+
+  // 管道跟随：模块位置一变就重建对应管段（拆解/复位时连线一起走）
+  pipes.forEach(p=>{
+    const a = MODS[p.fromId].group.position.clone().add(p.offF);
+    const b = MODS[p.toId].group.position.clone().add(p.offT);
+    if (p.lastA && a.distanceToSquared(p.lastA) < 2e-5 && b.distanceToSquared(p.lastB) < 2e-5) return;
+    buildPipe(p, a, b);
+    if (p.lastA){ p.lastA.copy(a); p.lastB.copy(b); }
+    else { p.lastA = a.clone(); p.lastB = b.clone(); }
+  });
+
+  // 核心呼吸 + 点火
+  const coreMod = MODS.core;
+  const pulse = 1 + Math.sin(t * 1.4) * .035 + fireT * .22;
+  coreMod.group.scale.setScalar(pulse);
+  coreLight.intensity = 1.4 + Math.sin(t*1.4)*.35 + fireT * 4.2;
+
+  /* 底座冷蓝光环脉动：相位按模块错开，像各自独立供电，不是整排同步闪 */
+  for (let i = 0; i < GROUND_GLOW.length; i++){
+    const ring = GROUND_GLOW[i];
+    ring.material.opacity = .24 + Math.sin(t * 1.15 + i * 1.3) * .08 + fireT * .16;
+  }
+  coreMod.group.children.forEach(o=>{
+    if (o.userData && o.userData.spin){
+      const s = o.userData.spin;
+      o.rotation.x += s[0] * dt * (1 + fireT * 2);
+      o.rotation.y += s[1] * dt * (1 + fireT * 2);
+      o.rotation.z += s[2] * dt * (1 + fireT * 2);
+      if (o.material && 'opacity' in o.material){
+        o.material.opacity = .58 + Math.sin(t * 2 + o.id) * .12 + fireT * .3;
+      }
+    }
+  });
+
+  // 点火光柱
+  const beamOn = fireT > .05;
+  beam.material.opacity = beamOn ? Math.min(.46, fireT * .52) * (1 + Math.sin(t*18)*.18) : 0;
+  beamCore.material.opacity = beamOn ? Math.min(1, fireT * 1.05) : 0;
+  beam.scale.setScalar(1 + Math.sin(t*9)*.03);
+  if (fireT > 0) fireT = Math.max(0, fireT - dt * .55);
+
+  // 数据流
+  const spd = 1 + fireT * 2.4;
+  flows.forEach(f=>{
+    f.t = (f.t + f.speed * spd * 60 * dt) % 1;
+    const arr = f.pts.geometry.attributes.position.array;
+    for(let i=0;i<f.N;i++){
+      const u = (f.t + i / f.N) % 1;
+      const p = f.curve.getPoint(u);   // 用 getPoint：getPointAt 每帧做弧长重算，软件渲染下会拖死
+      arr[i*3] = p.x; arr[i*3+1] = p.y; arr[i*3+2] = p.z;
+    }
+    f.pts.geometry.attributes.position.needsUpdate = true;
+    f.pts.material.opacity = .75 + fireT * .25;
+  });
+
+  // 选中光环
+  if (selected && MODS[selected]){
+    const p = MODS[selected].group.position;
+    selRing.position.copy(p);
+    selRing.rotation.x = Math.PI/2;
+    selRing.rotation.z = t * .6;
+    selRing.scale.setScalar(1.35 + Math.sin(t*2)*.03);
+    selRing.material.opacity = .55;
+  } else {
+    selRing.material.opacity = 0;
+  }
+
+  if (composer) composer.render(); else renderer.render(scene, camera);
+  if (!booted){ booted = true; document.getElementById('boot').classList.add('in'); }
+}
+
+/* ============ 启动 ============ */
+resize();
+applyCam();
+renderDetail();
+sync(); setInterval(sync, 3000);
+loop();
+setTimeout(()=>document.getElementById('boot').classList.add('in'), 2500);
+</script>
+</body>
+</html>

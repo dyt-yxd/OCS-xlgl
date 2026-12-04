@@ -31,6 +31,22 @@
 
 需要 Python 3.8+。
 
+### 方式一：图形安装向导（推荐）
+
+克隆后在仓库根目录双击启动入口，会进入十屏图形向导：自检环境、装依赖、选模式、填 Key、启动服务，全程不用敲命令。
+
+- Windows：双击 `启动小管家.bat`
+- macOS：双击 `启动小管家.command`（首次被拦就去「系统设置 → 隐私与安全性」点「仍要打开」）
+
+向导里两个模式：
+
+- **联网增强**：填智谱 Key，启用双模型仲裁与最后保险。
+- **本地模式**：不填 Key、不联网，只启用本地规则、本地计算引擎和指纹尺子，零成本。DeepSeek、言溪在「高级」页，留空即可跳过。
+
+> 源码仓库不内置 tikuAdapter 可执行文件与任何 Key，向导会自动把免费题库判为不可用，不影响其余流程。
+
+### 方式二：命令行
+
 ```bash
 git clone https://github.com/dyt-yxd/OCS-xlgl.git
 cd OCS-xlgl/src
@@ -53,6 +69,9 @@ cd src/panel && python panel_server.py   # 打开 http://127.0.0.1:8770
 ## 目录结构
 
 ```
+install_wizard.py    图形安装向导（十屏，仅用 Python 标准库）
+启动小管家.bat        Windows 双击进入向导
+启动小管家.command    macOS 双击进入向导
 src/                 核心服务
   smart_relay.py     主服务：HTTP 入口、六层调度、提示词拼装
   uni_engine.py      大学课程本地计算引擎（数学/数据结构/概率/网络等）

@@ -1,0 +1,1079 @@
+# -*- coding: utf-8 -*-
+"""OCS 小管家 · 图形安装向导
+
+双击「启动小管家.bat」进入：
+  - 第一次运行：九步引导（自检 → 装依赖 → 选模式 → 拿 Key → 填写 → 启动）
+  - 之后再打开：变成控制台（看状态、启动/停止、改配置）
+
+只用 Python 标准库（tkinter），不引入任何额外依赖。
+"""
+
+import json
+import os
+
+# Windows 高 DPI：必须在导入 tkinter 之前声明，否则 150% 缩放下窗口会被系统二次放大，
+# 底部按钮被推到屏幕外。
+if os.name == "nt":
+    try:
+        import ctypes
+        ctypes.windll.user32.SetProcessDpiAwarenessContext(-4)
+    except Exception:
+        try:
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)
+        except Exception:
+            pass
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+import webbrowser
+
+import tkinter as tk
+from tkinter import font as tkfont
+from tkinter import ttk
+
+# ---------------- 路径 ----------------
+BASE = os.path.dirname(os.path.abspath(__file__))
+KEY_PATH = os.path.join(BASE, "zhipu_key.txt")
+STATE_PATH = os.path.join(BASE, ".wizard_state.json")
+LOG_PATH = os.path.join(BASE, "向导启动日志.txt")
+DEFAULT_PORT = 8765
+
+# 免费题库聚合器 tikuAdapter：仅 Windows 随包发行，监听本机 8060。
+# macOS 不提供该程序，相关逻辑用「exe 是否存在」判断后自动跳过。
+TIKU_DIR = os.path.join(BASE, "题库", "tikuAdapter")
+TIKU_EXE = os.path.join(TIKU_DIR, "tikuAdapter.exe")
+TIKU_ADAPTER_URL = "http://127.0.0.1:8060"
+# 主服务写出的可选凭证文件（统一放包根目录，代码在「程序」子目录，其 credentials 会找上一级）
+DEEPSEEK_KEY_PATH = os.path.join(BASE, "deepseek_key.txt")
+YANXI_TOKEN_PATH = os.path.join(BASE, "yanxi_token.txt")
+
+
+def find_app_dir():
+    """程序目录：官方包内叫「程序」，源码仓库里叫 src。"""
+    for name in ("程序", "src"):
+        d = os.path.join(BASE, name)
+        if os.path.isfile(os.path.join(d, "smart_relay.py")):
+            return d
+    return None
+
+
+APP_DIR = find_app_dir()
+
+# ---------------- 配色（深色科技风：青 + 紫） ----------------
+BG = "#0B1220"
+CARD = "#131C2E"
+CARD_HL = "#1B2740"
+LINE = "#243149"
+TEXT = "#E6EDF7"
+MUTED = "#8FA3BF"
+CYAN = "#22D3EE"
+PURPLE = "#A78BFA"
+GREEN = "#34D399"
+YELLOW = "#FBBF24"
+RED = "#F87171"
+
+STEPS = ["欢迎", "自检", "依赖", "模式", "拿 Key", "填写", "高级", "确认", "启动", "完成"]
+
+REQUIRED_PY = (3, 8)
+
+
+def fmt_size(n):
+    for unit in ("B", "KB", "MB", "GB"):
+        if n < 1024:
+            return "%.0f %s" % (n, unit)
+        n /= 1024.0
+    return "%.1f TB" % n
+
+
+class Wizard(tk.Tk):
+    def __init__(self):
+        super().__init__()
+        self.title("OCS 小管家 · 安装向导")
+        self.configure(bg=BG)
+        # 固定一个保守尺寸：Windows 150% 缩放下会自动再放大 1.5 倍，
+        # 这里按放大后的物理尺寸留足余量，保证底栏按钮始终在屏幕内。
+        self.geometry("900x640+40+30")
+        self.minsize(820, 580)
+        try:
+            self.family = "Microsoft YaHei UI" if os.name == "nt" else "PingFang SC"
+        except Exception:
+            self.family = "TkDefaultFont"
+        self.f = {
+            "h1": tkfont.Font(family=self.family, size=22, weight="bold"),
+            "h2": tkfont.Font(family=self.family, size=15, weight="bold"),
+            "h3": tkfont.Font(family=self.family, size=11, weight="bold"),
+            "body": tkfont.Font(family=self.family, size=10),
+            "small": tkfont.Font(family=self.family, size=9),
+            "mono": tkfont.Font(family="Consolas" if os.name == "nt" else "Menlo", size=9),
+        }
+        self.state = {"mode": "local", "key": "", "port": DEFAULT_PORT}
+        self.proc = None
+        self.tiku_proc = None
+        self.idx = 0
+        self.checks = {}
+        self._lock = threading.Lock()
+        self._queue = []
+        self._build_shell()
+        self._load_state()
+        self.after(120, self._drain)
+
+    # ---------------- 基础布局 ----------------
+    def _center(self, w, h):
+        self.update_idletasks()
+        sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
+        self.geometry("%dx%d+%d+%d" % (w, h, max(0, (sw - w) // 2), max(0, (sh - h) // 2 - 20)))
+
+    def _build_shell(self):
+        # 顶栏：标题 + 步骤条
+        self.top = tk.Frame(self, bg="#0E1626", height=72)
+        self.top.pack(fill="x")
+        self.top.pack_propagate(False)
+        brand = tk.Frame(self.top, bg="#0E1626")
+        brand.pack(side="left", padx=22, pady=14)
+        tk.Label(brand, text="OCS", bg="#0E1626", fg=CYAN, font=("Consolas", 20, "bold")).pack(side="left")
+        tk.Label(brand, text="  小管家", bg="#0E1626", fg=TEXT, font=self.f["h3"]).pack(side="left", pady=(6, 0))
+        self.step_bar = tk.Frame(self.top, bg="#0E1626")
+        self.step_bar.pack(side="right", padx=20, pady=20)
+        self.step_labels = []
+        for i, name in enumerate(STEPS):
+            lb = tk.Label(self.step_bar, text="%d %s" % (i + 1, name), bg="#0E1626",
+                          fg=MUTED, font=self.f["small"], padx=6)
+            lb.pack(side="left")
+            self.step_labels.append(lb)
+            if i < len(STEPS) - 1:
+                tk.Label(self.step_bar, text="›", bg="#0E1626", fg=LINE,
+                         font=self.f["small"]).pack(side="left")
+
+        # 底栏先 pack 并钉在窗口底部（side="bottom"）。
+        # 原先 body 先 pack(expand=True)，页面内容一长就把 footer 整个顶出窗口，
+        # 第 4 步「申请免费 Key」因此看不到「上一步 / 我已经拿到了 →」，流程直接卡死。
+        self.footer = tk.Frame(self, bg=BG, height=58)
+        self.footer.pack(side="bottom", fill="x", padx=26, pady=(0, 16))
+        self.footer.pack_propagate(False)
+        self.btn_back = tk.Button(self.footer, text="上一步", command=self.go_back,
+                                  bg=CARD, fg=TEXT, activebackground=CARD_HL, activeforeground=TEXT,
+                                  relief="flat", font=self.f["body"], padx=18, pady=7, cursor="hand2")
+        self.btn_back.pack(side="left")
+        self.btn_next = tk.Button(self.footer, text="下一步", command=self.go_next,
+                                  bg=CYAN, fg="#04121A", activebackground="#67E8F9", activeforeground="#04121A",
+                                  relief="flat", font=self.f["body"], padx=24, pady=7, cursor="hand2")
+        self.btn_next.pack(side="right")
+        self.hint = tk.Label(self.footer, text="", bg=BG, fg=MUTED, font=self.f["small"])
+        self.hint.pack(side="right", padx=16)
+
+        # 主体最后 pack，只吃剩余空间；放进 Canvas 里，内容长时可纵向滚动，
+        # 不会把任何一块内容裁掉。
+        self.body_wrap = tk.Frame(self, bg=BG)
+        self.body_wrap.pack(side="top", fill="both", expand=True, padx=26, pady=(18, 8))
+        self._canvas = tk.Canvas(self.body_wrap, bg=BG, highlightthickness=0, bd=0)
+        # 深色细滚动条：Windows 原生 tk.Scrollbar 会被系统主题画成刺眼白条
+        self._init_scroll_style()
+        self._vsb = ttk.Scrollbar(self.body_wrap, orient="vertical",
+                                  style="Ocs.Vertical.TScrollbar",
+                                  command=self._canvas.yview)
+        self._canvas.configure(yscrollcommand=self._vsb.set)
+        self._canvas.pack(side="left", fill="both", expand=True)
+        self.body = tk.Frame(self._canvas, bg=BG)
+        self._body_id = self._canvas.create_window((0, 0), window=self.body, anchor="nw")
+        self.body.bind("<Configure>", self._on_body_config)
+        self._canvas.bind("<Configure>", self._on_canvas_config)
+
+    # ---------------- 滚动容器 ----------------
+    def _init_scroll_style(self):
+        try:
+            st = ttk.Style(self)
+            if "clam" in st.theme_names():
+                st.theme_use("clam")
+            st.configure("Ocs.Vertical.TScrollbar", width=10, background=LINE,
+                         troughcolor=BG, bordercolor=BG, arrowcolor=MUTED,
+                         darkcolor=LINE, lightcolor=LINE, relief="flat")
+            st.map("Ocs.Vertical.TScrollbar",
+                   background=[("active", CYAN), ("!active", LINE)])
+        except Exception:
+            pass
+
+    def _on_body_config(self, _=None):
+        try:
+            self._canvas.configure(scrollregion=self._canvas.bbox("all"))
+        except Exception:
+            return
+        self._sync_scrollbar()
+
+    def _on_canvas_config(self, e):
+        self._canvas.itemconfigure(self._body_id, width=e.width)
+        self._sync_scrollbar()
+
+    def _sync_scrollbar(self):
+        """内容装得下就藏起滚动条，装不下才显示，避免无谓的灰条。"""
+        try:
+            need = self.body.winfo_reqheight()
+            have = self._canvas.winfo_height()
+        except Exception:
+            return
+        if have <= 1:
+            return
+        if need > have + 2:
+            if not self._vsb.winfo_ismapped():
+                self._vsb.pack(side="right", fill="y")
+        else:
+            if self._vsb.winfo_ismapped():
+                self._vsb.pack_forget()
+            self._canvas.yview_moveto(0)
+
+    def _on_wheel(self, e):
+        if not self._vsb.winfo_ismapped():
+            return
+        self._canvas.yview_scroll(int(-1 * (e.delta / 120)), "units")
+
+    def _bind_wheel(self, widget=None):
+        w = widget or self.body
+        w.bind("<MouseWheel>", self._on_wheel)
+        for ch in w.winfo_children():
+            self._bind_wheel(ch)
+
+    # ---------------- 通用小部件 ----------------
+    def _page_head(self, title, sub):
+        tk.Label(self.body, text=title, bg=BG, fg=TEXT, font=self.f["h1"], anchor="w").pack(fill="x")
+        if sub:
+            tk.Label(self.body, text=sub, bg=BG, fg=MUTED, font=self.f["body"],
+                     anchor="w", justify="left", wraplength=800).pack(fill="x", pady=(6, 0))
+        tk.Frame(self.body, bg=LINE, height=1).pack(fill="x", pady=14)
+
+    def _card(self, parent=None, pady=8):
+        c = tk.Frame(parent or self.body, bg=CARD, highlightbackground=LINE, highlightthickness=1)
+        c.pack(fill="x", pady=pady)
+        return c
+
+    def _label(self, parent, text, fg=TEXT, font=None, wrap=790, **kw):
+        return tk.Label(parent, text=text, bg=CARD, fg=fg, font=font or self.f["body"],
+                        justify="left", anchor="w", wraplength=wrap, **kw)
+
+    def _clear(self):
+        for w in self.body.winfo_children():
+            w.destroy()
+
+    def _set_steps(self):
+        for i, lb in enumerate(self.step_labels):
+            if i < self.idx:
+                lb.configure(fg=GREEN)
+            elif i == self.idx:
+                lb.configure(fg=CYAN)
+            else:
+                lb.configure(fg=MUTED)
+
+    def _set_footer(self, back=True, next_text=None, hint=""):
+        if back:
+            self.btn_back.pack(side="left")
+        else:
+            self.btn_back.pack_forget()
+        # 每次换页都先把「下一步」恢复成正常跳转：
+        # 自检页/确认页/启动页会把 command 改成重跑检测或启动服务，
+        # 若不重置，用户从确认页退回模式页再点「下一步」会误触启动。
+        self.btn_next.configure(command=self.go_next)
+        if next_text is None:
+            self.btn_next.pack_forget()
+        else:
+            self.btn_next.configure(text=next_text)
+            self.btn_next.pack(side="right")
+        self.hint.configure(text=hint)
+
+    def show(self, idx):
+        self.idx = idx
+        self._clear()
+        self._set_steps()
+        getattr(self, "page_%d" % idx)()
+        # 换页后回到顶部，并让滚轮在新页面的子控件上也生效
+        self._canvas.yview_moveto(0)
+        self._bind_wheel()
+
+    # ---------------- 导航 ----------------
+    def go_next(self):
+        # 新 10 屏：0欢迎 1自检 2依赖 3模式 4拿Key 5填Key 6高级 7确认 8启动 9完成
+        nxt = {
+            0: 1, 1: 2, 2: 3,
+            3: 4 if self.state["mode"] == "full" else 6,   # 本地模式跳过拿 Key/填 Key
+            4: 5, 5: 6, 6: 7, 7: 8, 8: 9,
+        }.get(self.idx)
+        if nxt is not None:
+            self.show(nxt)
+
+    def go_back(self):
+        prv = {
+            1: 0, 2: 1, 3: 2, 4: 3, 5: 4,
+            6: 5 if self.state["mode"] == "full" else 3,   # 本地从高级页退回模式页
+            7: 6, 8: 7, 9: 7,
+        }.get(self.idx)
+        if prv is not None:
+            self.show(prv)
+
+    # ---------------- 状态 ----------------
+    def _load_state(self):
+        # 调试/验收用：OCS_WIZARD_PAGE=0..9 可直接打开指定页，不影响正常流程
+        forced = os.environ.get("OCS_WIZARD_PAGE")
+        if forced is not None:
+            try:
+                p = int(forced)
+                if 0 <= p <= 9:
+                    self.show(p)
+                    return
+            except Exception:
+                pass
+        done = False
+        try:
+            if os.path.isfile(STATE_PATH):
+                with open(STATE_PATH, "r", encoding="utf-8") as f:
+                    st = json.load(f)
+                self.state.update({k: v for k, v in st.items() if k in ("mode", "port")})
+                done = bool(st.get("done"))
+        except Exception:
+            pass
+        if done:
+            self.show_console()
+        else:
+            self.show(0)
+
+    def _save_state(self):
+        try:
+            with open(STATE_PATH, "w", encoding="utf-8") as f:
+                json.dump({"done": True, "mode": self.state["mode"], "port": self.state["port"]},
+                          f, ensure_ascii=False)
+        except Exception:
+            pass
+
+    # ================= 0 欢迎 =================
+    def page_0(self):
+        self._page_head("欢迎使用 OCS 小管家",
+                        "一个跑在你自己电脑上的本地答题服务。安装过程大约 5 分钟，"
+                        "中途需要几步人工操作（装 Python、申请免费 Key），我会一步一步带你走。")
+        c = self._card()
+        self._label(c, "两种运行模式，先了解差别，后面会让你选：", fg=TEXT, font=self.f["h3"]).pack(
+            anchor="w", padx=20, pady=(16, 8))
+        row = tk.Frame(c, bg=CARD)
+        row.pack(fill="x", padx=20, pady=(0, 18))
+        for title, color, lines in [
+            ("本地模式", GREEN, ["不联网、不花钱", "只用本机规则、计算引擎和题库", "覆盖不到的题会返回空"]),
+            ("联网增强", CYAN, ["需要一个智谱 API Key（免费）", "双模型作答 + 一致性仲裁", "覆盖面明显更大"]),
+        ]:
+            box = tk.Frame(row, bg=CARD_HL, highlightbackground=LINE, highlightthickness=1)
+            box.pack(side="left", fill="both", expand=True, padx=6)
+            tk.Label(box, text=title, bg=CARD_HL, fg=color, font=self.f["h3"]).pack(anchor="w", padx=14, pady=(12, 6))
+            for ln in lines:
+                tk.Label(box, text="· " + ln, bg=CARD_HL, fg=MUTED, font=self.f["small"]).pack(
+                    anchor="w", padx=14, pady=1)
+            tk.Frame(box, bg=CARD_HL, height=8).pack()
+        tip = self._card()
+        self._label(tip, "提示：两种模式随时可以改，先用本地模式跑起来也完全没问题。",
+                    fg=MUTED, font=self.f["small"]).pack(anchor="w", padx=20, pady=12)
+        self._set_footer(back=False, next_text="开始 →", hint="全程不需要命令行基础")
+
+    # ================= 1 环境自检 =================
+    def page_1(self):
+        self._page_head("第 1 步 · 环境自检",
+                        "下面几项是运行的必要条件。绿色的可以直接下一步；红色会告诉你缺什么、怎么补。")
+        self.checks = {}
+        items = [
+            ("python", "Python 运行环境", "小管家本身是 Python 程序"),
+            ("pip", "pip 包管理器", "安装 Pillow 等可选依赖要用"),
+            ("pillow", "Pillow 图像库", "公式图片还原要用；不装也能启动"),
+            ("write", "安装目录可写", "需要写入配置和日志"),
+            ("port", "端口 %d" % self.state["port"], "服务监听端口，被占用时需要换一个"),
+            ("net", "能访问智谱接口", "只有联网模式需要；本地模式可忽略"),
+        ]
+        box = self._card(pady=4)
+        for key, name, desc in items:
+            row = tk.Frame(box, bg=CARD)
+            row.pack(fill="x", padx=18, pady=3)
+            icon = tk.Label(row, text="○", bg=CARD, fg=MUTED, font=("Consolas", 13, "bold"), width=2)
+            icon.pack(side="left")
+            col = tk.Frame(row, bg=CARD)
+            col.pack(side="left", fill="x", expand=True, padx=4)
+            tk.Label(col, text=name, bg=CARD, fg=TEXT, font=self.f["h3"], anchor="w").pack(anchor="w")
+            det = tk.Label(col, text=desc, bg=CARD, fg=MUTED, font=self.f["small"], anchor="w")
+            det.pack(anchor="w")
+            stat = tk.Label(row, text="检测中…", bg=CARD, fg=MUTED, font=self.f["small"])
+            stat.pack(side="right", padx=6)
+            self.checks[key] = {"icon": icon, "stat": stat, "det": det}
+        self._set_footer(back=True, next_text="重新检测", hint="")
+        self.btn_next.configure(command=self.run_checks)
+        self.run_checks()
+
+    def _set_check(self, key, ok, text, detail=None):
+        c = self.checks.get(key)
+        if not c:
+            return
+        c["icon"].configure(text="✓" if ok else "✗", fg=GREEN if ok else RED)
+        c["stat"].configure(text=text, fg=GREEN if ok else RED)
+        if detail:
+            c["det"].configure(text=detail)
+
+    def run_checks(self):
+        for c in self.checks.values():
+            c["icon"].configure(text="○", fg=MUTED)
+            c["stat"].configure(text="检测中…", fg=MUTED)
+
+        def work():
+            # Python
+            v = sys.version_info
+            ok = (v.major, v.minor) >= REQUIRED_PY
+            self._post(lambda: self._set_check(
+                "python", ok, "%d.%d.%d" % (v.major, v.minor, v.micro),
+                None if ok else "版本过低，请安装 Python 3.8 以上"))
+            # pip
+            okp = False
+            try:
+                r = subprocess.run([sys.executable, "-m", "pip", "--version"],
+                                   capture_output=True, text=True, timeout=20,
+                                   creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
+                okp = r.returncode == 0
+            except Exception:
+                okp = False
+            self._post(lambda: self._set_check(
+                "pip", okp, "可用" if okp else "不可用",
+                None if okp else "请重装 Python 并勾选 pip"))
+            # Pillow
+            okpil = False
+            try:
+                import importlib.util
+                okpil = importlib.util.find_spec("PIL") is not None
+            except Exception:
+                okpil = False
+            self._post(lambda: self._set_check(
+                "pillow", okpil, "已安装" if okpil else "未安装",
+                None if okpil else "下一步可以一键安装"))
+            # 目录可写
+            okw = False
+            try:
+                t = os.path.join(BASE, ".wtest")
+                with open(t, "w", encoding="utf-8") as f:
+                    f.write("ok")
+                os.remove(t)
+                okw = True
+            except Exception:
+                okw = False
+            self._post(lambda: self._set_check(
+                "write", okw, "可写" if okw else "不可写",
+                None if okw else "请把压缩包解压到桌面或文档目录，不要放在 C:\\Program Files"))
+            # 端口
+            busy, mine = self._port_state()
+            if not busy:
+                self._post(lambda: self._set_check("port", True, "空闲"))
+            elif mine:
+                self._post(lambda: self._set_check("port", True, "已在本机运行", "小管家正在运行，可直接用"))
+            else:
+                self._post(lambda: self._set_check("port", False, "被占用",
+                                                      "下一步可改用其他端口（如 8766）"))
+            # 网络
+            okn = self._net_ok("open.bigmodel.cn", 443)
+            self._post(lambda: self._set_check(
+                "net", okn, "可连通" if okn else "未连通",
+                None if okn else "只影响联网模式；本地模式可忽略"))
+
+        threading.Thread(target=work, daemon=True).start()
+        self.btn_next.configure(text="下一步 →", command=self.go_next)
+
+    def _port_state(self, port=None):
+        port = port or self.state["port"]
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        s.settimeout(0.6)
+        try:
+            if s.connect_ex(("127.0.0.1", port)) != 0:
+                return False, False
+        except Exception:
+            return False, False
+        finally:
+            s.close()
+        mine = False
+        try:
+            with urllib.request.urlopen("http://127.0.0.1:%d/status" % port, timeout=2) as r:
+                j = json.loads(r.read().decode("utf-8"))
+                mine = j.get("service") == "OCS小管家"
+        except Exception:
+            pass
+        return True, mine
+
+    def _net_ok(self, host, port):
+        try:
+            s = socket.create_connection((host, port), timeout=3)
+            s.close()
+            return True
+        except Exception:
+            return False
+
+    # ================= 2 依赖 =================
+    def page_2(self):
+        self._page_head("第 2 步 · 安装可选依赖",
+                        "只有 Pillow（图片公式还原）需要额外安装。不装也能正常答题，只是图片题会退回普通流程。")
+        try:
+            import importlib.util
+            has = importlib.util.find_spec("PIL") is not None
+        except Exception:
+            has = False
+        self.state["_pillow"] = has
+        c = self._card()
+        self.pillow_label = self._label(
+            c, "Pillow：%s" % ("已安装 ✓" if has else "尚未安装"),
+            fg=GREEN if has else YELLOW, font=self.f["h3"])
+        self.pillow_label.pack(anchor="w", padx=20, pady=(16, 4))
+        self._label(c, "安装源使用国内镜像，通常十几秒完成。", fg=MUTED, font=self.f["small"]).pack(
+            anchor="w", padx=20, pady=(0, 14))
+        btn_row = tk.Frame(c, bg=CARD)
+        btn_row.pack(anchor="w", padx=20, pady=(0, 16))
+        self.btn_install = tk.Button(btn_row, text="安装 Pillow", command=self.install_pillow,
+                                     bg=PURPLE, fg="#12081F", activebackground="#C4B5FD",
+                                     activeforeground="#12081F", relief="flat", font=self.f["body"],
+                                     padx=18, pady=6, cursor="hand2")
+        self.btn_install.pack(side="left")
+        if has:
+            self.btn_install.configure(text="重新安装")
+
+        logbox = tk.Frame(self.body, bg="#05080F", highlightbackground=LINE, highlightthickness=1)
+        logbox.pack(fill="both", expand=True, pady=(8, 0))
+        self.log_text = tk.Text(logbox, bg="#05080F", fg="#9FE8C8", insertbackground=TEXT,
+                                font=self.f["mono"], relief="flat", wrap="word", height=8)
+        self.log_text.pack(fill="both", expand=True, padx=10, pady=8)
+        self.log_text.insert("end", "等待操作…\n")
+        self.log_text.configure(state="disabled")
+        self._set_footer(back=True, next_text="下一步 →", hint="不装也能继续")
+
+    # ---------------- 工作线程 → 主线程投递 ----------------
+    # tkinter 不是线程安全的：工作线程里直接 self._post(...) 会抛
+    # "main thread is not in main loop"，界面停在"正在启动…"但服务其实已经起来。
+    # 统一投递到队列，由主线程定时取出执行。
+    def _post(self, fn):
+        with self._lock:
+            self._queue.append(fn)
+
+    def _drain(self):
+        with self._lock:
+            items, self._queue = self._queue, []
+        for fn in items:
+            try:
+                fn()
+            except Exception:
+                pass
+        self.after(80, self._drain)
+
+    def append_log(self, line):
+        def do():
+            try:
+                self.log_text.configure(state="normal")
+                self.log_text.insert("end", line + "\n")
+                self.log_text.see("end")
+                self.log_text.configure(state="disabled")
+            except Exception:
+                pass
+        self._post(do)
+
+    def install_pillow(self):
+        self.btn_install.configure(state="disabled", text="安装中…")
+        self.append_log("$ %s -m pip install Pillow" % os.path.basename(sys.executable))
+
+        def work():
+            cmd = [sys.executable, "-m", "pip", "install", "--upgrade", "Pillow",
+                   "-i", "https://pypi.tuna.tsinghua.edu.cn/simple"]
+            try:
+                p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                     text=True, encoding="utf-8", errors="replace",
+                                     creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
+                for line in p.stdout:
+                    self.append_log(line.rstrip())
+                p.wait()
+                ok = p.returncode == 0
+            except Exception as e:
+                self.append_log("[错误] %s" % e)
+                ok = False
+            self._post(lambda: self.after_install(ok))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def after_install(self, ok):
+        self.btn_install.configure(state="normal", text="重新安装")
+        if ok:
+            self.append_log("[完成] Pillow 安装成功")
+            self.pillow_label.configure(text="Pillow：已安装 ✓", fg=GREEN)
+            self.state["_pillow"] = True
+        else:
+            self.append_log("[失败] 安装未完成。可以跳过，不影响基本答题。")
+            self.pillow_label.configure(text="Pillow：安装失败，可跳过", fg=RED)
+
+    # ================= 3 选模式 =================
+    def page_3(self):
+        self._page_head("第 3 步 · 选择运行模式",
+                        "这一步决定后面要不要填 Key。选错了也没关系，之后在控制台随时能改。")
+        wrap = tk.Frame(self.body, bg=BG)
+        wrap.pack(fill="x", pady=6)
+        self.mode_boxes = {}
+        for key, title, color, lines in [
+            ("local", "本地模式", GREEN,
+             ["不联网，全程零成本", "本地规则 + 计算引擎 + 指纹题库", "覆盖不到时返回空串，不瞎猜"]),
+            ("full", "联网增强", CYAN,
+             ["需要智谱 API Key（有免费模型）", "两个模型分别作答，不一致时仲裁", "覆盖面最大，适合正式答题"]),
+        ]:
+            box = tk.Frame(wrap, bg=CARD, highlightbackground=LINE, highlightthickness=2, cursor="hand2")
+            box.pack(side="left", fill="both", expand=True, padx=8, ipady=10)
+            tk.Label(box, text=title, bg=CARD, fg=color, font=self.f["h2"]).pack(anchor="w", padx=18, pady=(16, 6))
+            for ln in lines:
+                tk.Label(box, text="· " + ln, bg=CARD, fg=MUTED, font=self.f["body"]).pack(anchor="w", padx=18, pady=2)
+            tk.Frame(box, bg=CARD, height=10).pack()
+            self.mode_boxes[key] = box
+            box.bind("<Button-1>", lambda e, k=key: self.pick_mode(k))
+            for child in box.winfo_children():
+                child.bind("<Button-1>", lambda e, k=key: self.pick_mode(k))
+        self.pick_mode(self.state.get("mode", "local"))
+        self._set_footer(back=True, next_text="下一步 →", hint="")
+
+    def pick_mode(self, key):
+        self.state["mode"] = key
+        for k, box in self.mode_boxes.items():
+            box.configure(highlightbackground=CYAN if k == key else LINE,
+                          highlightthickness=2, bg=CARD_HL if k == key else CARD)
+        for k, box in self.mode_boxes.items():
+            for child in box.winfo_children():
+                if isinstance(child, tk.Label):
+                    child.configure(bg=CARD_HL if k == key else CARD)
+
+    # ================= 4 拿 Key 教程 =================
+    def page_4(self):
+        self._page_head("第 4 步 · 申请一个免费的 Key",
+                        "这一步只能你本人操作（需要手机号注册），我替不了。跟着下面做，大约 3 分钟。")
+        c = self._card(pady=5)
+        steps = [
+            ("1", "打开智谱开放平台", "点下面的按钮，浏览器会打开 open.bigmodel.cn"),
+            ("2", "注册并实名认证", "用手机号注册，按提示完成实名（个人认证即可）"),
+            ("3", "进入「API Keys」页面", "左侧菜单里找到 API Keys，点「新建」"),
+            ("4", "复制这一串 Key", "形如 xxxxxxxx.yyyyyyyy，只复制这一串，前后不要带空格"),
+        ]
+        for num, title, desc in steps:
+            row = tk.Frame(c, bg=CARD)
+            row.pack(fill="x", padx=20, pady=5)
+            tk.Label(row, text=num, bg=CYAN, fg="#04121A", font=("Consolas", 11, "bold"),
+                     width=2, height=1).pack(side="left", padx=(0, 12))
+            col = tk.Frame(row, bg=CARD)
+            col.pack(side="left", fill="x", expand=True)
+            tk.Label(col, text=title, bg=CARD, fg=TEXT, font=self.f["h3"], anchor="w").pack(anchor="w")
+            tk.Label(col, text=desc, bg=CARD, fg=MUTED, font=self.f["small"], anchor="w").pack(anchor="w")
+        tk.Frame(c, bg=CARD, height=2).pack()
+        br = tk.Frame(c, bg=CARD)
+        br.pack(anchor="w", padx=20, pady=(0, 8))
+        tk.Button(br, text="打开注册页面 ↗", command=lambda: webbrowser.open("https://open.bigmodel.cn/"),
+                  bg=CYAN, fg="#04121A", relief="flat", font=self.f["body"], padx=16, pady=6,
+                  cursor="hand2").pack(side="left")
+        warn = self._card(pady=6)
+        self._label(warn, "Key 相当于你的账号密码，不要发到群里、不要截图外传。"
+                          "它只保存在你本机的 zhipu_key.txt 里，不会上传到任何地方。",
+                    fg=YELLOW, font=self.f["small"]).pack(anchor="w", padx=20, pady=8)
+        self._set_footer(back=True, next_text="我已经拿到了 →", hint="")
+
+    # ================= 5 填 Key =================
+    def page_5(self):
+        self._page_head("第 5 步 · 填入 Key",
+                        "把刚才复制的 Key 粘贴进来，点「验证」确认真能用。验证只是发一个极小的测试请求。")
+        c = self._card()
+        tk.Label(c, text="智谱 API Key", bg=CARD, fg=MUTED, font=self.f["small"]).pack(
+            anchor="w", padx=20, pady=(16, 4))
+        self.key_entry = tk.Entry(c, bg="#05080F", fg=TEXT, insertbackground=CYAN, relief="flat",
+                                  font=self.f["mono"], width=70)
+        self.key_entry.pack(anchor="w", padx=20, ipady=7)
+        if self.state.get("key"):
+            self.key_entry.insert(0, self.state["key"])
+        br = tk.Frame(c, bg=CARD)
+        br.pack(anchor="w", padx=20, pady=12)
+        self.btn_verify = tk.Button(br, text="验证", command=self.do_verify, bg=PURPLE, fg="#12081F",
+                                    relief="flat", font=self.f["body"], padx=18, pady=6, cursor="hand2")
+        self.btn_verify.pack(side="left")
+        tk.Button(br, text="从剪贴板粘贴", command=self.paste_key, bg=CARD_HL, fg=TEXT, relief="flat",
+                  font=self.f["body"], padx=14, pady=6, cursor="hand2").pack(side="left", padx=8)
+        self.verify_label = tk.Label(c, text="", bg=CARD, fg=MUTED, font=self.f["small"])
+        self.verify_label.pack(anchor="w", padx=20, pady=(0, 16))
+        self._set_footer(back=True, next_text="下一步 →", hint="")
+
+    def paste_key(self):
+        try:
+            txt = self.clipboard_get().strip()
+        except Exception:
+            txt = ""
+        if txt:
+            self.key_entry.delete(0, "end")
+            self.key_entry.insert(0, txt)
+            self.verify_label.configure(text="已从剪贴板粘贴", fg=MUTED)
+        else:
+            self.verify_label.configure(text="剪贴板里没有文字", fg=YELLOW)
+
+    def do_verify(self):
+        key = self.key_entry.get().strip()
+        if not key:
+            self.verify_label.configure(text="还没有填 Key", fg=YELLOW)
+            return
+        self.state["key"] = key
+        self.btn_verify.configure(state="disabled", text="验证中…")
+        self.verify_label.configure(text="正在向智谱发一个测试请求…", fg=MUTED)
+
+        def work():
+            ok, msg = False, ""
+            try:
+                body = json.dumps({"model": "glm-4-flash",
+                                   "messages": [{"role": "user", "content": "hi"}],
+                                   "max_tokens": 1}).encode("utf-8")
+                req = urllib.request.Request(
+                    "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+                    data=body,
+                    headers={"Content-Type": "application/json", "Authorization": "Bearer " + key},
+                    method="POST")
+                with urllib.request.urlopen(req, timeout=20) as r:
+                    ok = r.status == 200
+                    msg = "Key 有效，联网模式可用"
+            except urllib.error.HTTPError as e:
+                ok = False
+                msg = {401: "Key 无效或被拒绝，请检查是否复制完整",
+                       403: "没有权限，请确认已实名认证",
+                       429: "请求太频繁或额度用尽，稍后再试"}.get(e.code, "HTTP %d" % e.code)
+            except Exception as e:
+                ok = False
+                msg = "网络不通：%s（可先选本地模式）" % e
+            self._post(lambda: self.after_verify(ok, msg))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def after_verify(self, ok, msg):
+        self.btn_verify.configure(state="normal", text="验证")
+        self.verify_label.configure(text=msg, fg=GREEN if ok else RED)
+        if ok:
+            self.state["key"] = self.key_entry.get().strip()
+
+    # ================= 6 高级可选项 =================
+    def page_6(self):
+        self._page_head("第 6 步 · 高级可选项（都可以跳过）",
+                        "下面两个都是可选增强，不填也能正常使用。留空直接点「下一步」即可，"
+                        "以后想加随时在控制台重新配置。")
+        # DeepSeek 最后保险
+        c1 = self._card(pady=6)
+        tk.Label(c1, text="DeepSeek API Key（可选 · 最后保险，flash 模型很便宜）",
+                 bg=CARD, fg=MUTED, font=self.f["small"]).pack(anchor="w", padx=20, pady=(14, 4))
+        self.ds_entry = tk.Entry(c1, bg="#05080F", fg=TEXT, insertbackground=CYAN, relief="flat",
+                                 font=self.f["mono"], width=70)
+        self.ds_entry.pack(anchor="w", padx=20, ipady=6)
+        self.ds_entry.insert(0, self._read_optional(DEEPSEEK_KEY_PATH))
+        tk.Label(c1, text="注册平台：platform.deepseek.com，留空则该保险自动关闭。",
+                 bg=CARD, fg=MUTED, font=self.f["small"]).pack(anchor="w", padx=20, pady=(6, 12))
+        # 言溪仲裁
+        c2 = self._card(pady=6)
+        tk.Label(c2, text="言溪 enncy Token（可选 · 分歧仲裁，付费）",
+                 bg=CARD, fg=MUTED, font=self.f["small"]).pack(anchor="w", padx=20, pady=(14, 4))
+        self.yx_entry = tk.Entry(c2, bg="#05080F", fg=TEXT, insertbackground=CYAN, relief="flat",
+                                 font=self.f["mono"], width=70)
+        self.yx_entry.pack(anchor="w", padx=20, ipady=6)
+        self.yx_entry.insert(0, self._read_optional(YANXI_TOKEN_PATH))
+        tk.Label(c2, text="注册平台：tk.enncy.cn，留空则仲裁自动跳过。",
+                 bg=CARD, fg=MUTED, font=self.f["small"]).pack(anchor="w", padx=20, pady=(6, 12))
+        self._set_footer(back=True, next_text="下一步 →", hint="留空即可跳过")
+        self.btn_next.configure(command=self.save_advanced)
+
+    def _read_optional(self, path):
+        try:
+            if os.path.exists(path):
+                return open(path, "r", encoding="utf-8-sig").read().strip()
+        except Exception:
+            pass
+        return ""
+
+    def _write_optional(self, path, value):
+        try:
+            if value:
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(value)
+            elif os.path.exists(path):
+                os.remove(path)
+        except Exception:
+            pass
+
+    def save_advanced(self):
+        self._write_optional(DEEPSEEK_KEY_PATH, self.ds_entry.get().strip())
+        self._write_optional(YANXI_TOKEN_PATH, self.yx_entry.get().strip())
+        self.go_next()
+
+    # ================= 7 确认 =================
+    def page_7(self):
+        self._page_head("第 7 步 · 确认配置",
+                        "下面这些就是即将写入的内容，看一眼没问题就继续。")
+        c = self._card()
+        items = [
+            ("运行模式", "联网增强" if self.state["mode"] == "full" else "本地模式"),
+            ("智谱 Key", KEY_PATH if self.state["mode"] == "full" else "（本地模式不写 Key）"),
+            ("DeepSeek", "已配置" if os.path.exists(DEEPSEEK_KEY_PATH) else "未配置（跳过）"),
+            ("言溪仲裁", "已配置" if os.path.exists(YANXI_TOKEN_PATH) else "未配置（跳过）"),
+            ("免费题库", "Windows 启用（tikuAdapter）" if self.tiku_available() else "本平台不支持"),
+            ("服务端口", str(self.state["port"])),
+            ("程序目录", APP_DIR or "未找到！"),
+        ]
+        for k, v in items:
+            row = tk.Frame(c, bg=CARD)
+            row.pack(fill="x", padx=20, pady=7)
+            tk.Label(row, text=k, bg=CARD, fg=MUTED, font=self.f["small"], width=14, anchor="w").pack(side="left")
+            tk.Label(row, text=v, bg=CARD, fg=TEXT, font=self.f["mono"], anchor="w",
+                     wraplength=620, justify="left").pack(side="left", fill="x", expand=True)
+        if APP_DIR is None:
+            tk.Label(c, text="程序目录没找到：请确认压缩包结构完整（应有「程序」或「src」文件夹）。",
+                     bg=CARD, fg=RED, font=self.f["small"], wraplength=820,
+                     justify="left").pack(anchor="w", padx=20, pady=(0, 14))
+        else:
+            tk.Frame(c, bg=CARD, height=10).pack()
+        self._set_footer(back=True, next_text="开始启动 →", hint="")
+
+    # ================= 8 启动 =================
+    def page_8(self):
+        self._page_head("第 8 步 · 启动服务",
+                        "正在拉起本地服务，通常 2–5 秒。如果失败，下面会给出原因。")
+        c = self._card()
+        self.launch_label = self._label(c, "准备中…", fg=MUTED, font=self.f["h3"])
+        self.launch_label.pack(anchor="w", padx=20, pady=(18, 10))
+        self._set_footer(back=False, next_text=None, hint="")
+        self.after(300, self.begin_launch)
+
+    # ---------------- 免费题库 tikuAdapter（仅 Windows） ----------------
+    def tiku_available(self):
+        """免费题库只在 Windows 随包提供：exe 存在才启用，macOS 自动返回 False。"""
+        return os.name == "nt" and os.path.isfile(TIKU_EXE)
+
+    def tiku_ready(self):
+        try:
+            urllib.request.urlopen(TIKU_ADAPTER_URL, timeout=2).read()
+            return True
+        except urllib.error.HTTPError:
+            return True   # 服务已应答，只是路径/方法不匹配，也算活着
+        except Exception:
+            return False
+
+    def start_tiku_adapter(self):
+        """启动 tikuAdapter（8060），返回是否就绪；不支持的平台不阻断主流程。"""
+        if not self.tiku_available():
+            return True
+        if self.tiku_ready():
+            return True
+        try:
+            self.tiku_proc = subprocess.Popen(
+                [TIKU_EXE], cwd=TIKU_DIR,
+                creationflags=subprocess.CREATE_NO_WINDOW,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except Exception as e:
+            print("[免费题库] 启动失败:", e)
+            return False
+        for _ in range(40):
+            time.sleep(0.3)
+            if self.tiku_proc.poll() is not None:
+                return False
+            if self.tiku_ready():
+                return True
+        return False
+
+    def stop_tiku_adapter(self):
+        p = self.tiku_proc
+        if p is None:
+            return
+        try:
+            p.terminate()
+            try:
+                p.wait(timeout=5)
+            except Exception:
+                p.kill()
+        except Exception:
+            pass
+        self.tiku_proc = None
+
+    def begin_launch(self):
+        # 启动页用 after(300) 延迟调用本方法；若用户在这 300ms 内切走，
+        # launch_label 已被 _clear 销毁，继续操作会抛 TclError，直接退出。
+        if not getattr(self, "launch_label", None) or not self.launch_label.winfo_exists():
+            return
+        if self.state["mode"] == "full" and self.state.get("key"):
+            try:
+                with open(KEY_PATH, "w", encoding="utf-8") as f:
+                    f.write(self.state["key"].strip())
+            except Exception as e:
+                self.launch_label.configure(text="写入 Key 失败：%s" % e, fg=RED)
+                self._set_footer(back=True, next_text="重试", hint="")
+                self.btn_next.configure(command=self.begin_launch)
+                return
+        if APP_DIR is None:
+            self.launch_label.configure(text="找不到程序目录，无法启动", fg=RED)
+            self._set_footer(back=True, next_text=None)
+            return
+        busy, mine = self._port_state(self.state["port"])
+        if mine:
+            self.launch_label.configure(text="服务已经在运行，直接进入下一步", fg=GREEN)
+            self.after(600, lambda: self.show(9))
+            return
+        self.launch_label.configure(text="正在启动 smart_relay.py …", fg=CYAN)
+        env = os.environ.copy()
+        env["OCS_PORT"] = str(self.state["port"])
+        if self.state.get("mode") == "local":
+            # 公开仓旧版 smart_relay 顶层强制要 zhipu_key，缺了直接退出；
+            # 本地模式不写 Key，靠这个变量放行。新版 relay 不读该变量，设置无副作用。
+            env["OCS_ALLOW_NO_KEY"] = "1"
+
+        def work():
+            # 先拉起免费题库聚合器（仅 Windows；不支持或启动失败都不阻断主流程）
+            if self.tiku_available():
+                self._post(lambda: self.launch_label.configure(
+                    text="正在启动免费题库 tikuAdapter …", fg=CYAN))
+                self.start_tiku_adapter()
+            try:
+                self._post(lambda: self.launch_label.configure(
+                    text="正在启动 smart_relay.py …", fg=CYAN))
+                log = open(LOG_PATH, "w", encoding="utf-8")
+                self.proc = subprocess.Popen(
+                    [sys.executable, "-u", "smart_relay.py"], cwd=APP_DIR, env=env,
+                    stdout=log, stderr=subprocess.STDOUT,
+                    creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
+            except Exception as e:
+                self._post(lambda: self.launch_fail(str(e)))
+                return
+            for _ in range(50):
+                time.sleep(0.35)
+                if self.proc.poll() is not None:
+                    self._post(lambda: self.launch_fail(self._log_tail()))
+                    return
+                if self.status_ok(self.state["port"]):
+                    self._post(self.launch_ok)
+                    return
+            self._post(lambda: self.launch_fail("等待 17 秒仍未就绪\n" + self._log_tail()))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _log_tail(self):
+        try:
+            with open(LOG_PATH, "r", encoding="utf-8", errors="replace") as f:
+                return "".join(f.readlines()[-8:])
+        except Exception:
+            return "（没有日志）"
+
+    def status_ok(self, port):
+        try:
+            with urllib.request.urlopen("http://127.0.0.1:%d/status" % port, timeout=2) as r:
+                return json.loads(r.read().decode("utf-8")).get("status") == "ok"
+        except Exception:
+            return False
+
+    def launch_ok(self):
+        self.launch_label.configure(text="启动成功 ✓", fg=GREEN)
+        self._save_state()
+        self.after(500, lambda: self.show(9))
+
+    def launch_fail(self, msg):
+        self.launch_label.configure(text="启动失败：\n" + msg, fg=RED)
+        self._set_footer(back=True, next_text="重试", hint="日志已保存在 向导启动日志.txt")
+        self.btn_next.configure(command=self.begin_launch)
+
+    # ================= 9 完成 =================
+    def page_9(self):
+        self._page_head("安装完成",
+                        "服务已经在后台运行。关掉这个窗口不会影响它，下次双击「启动小管家」可以再打开本向导。")
+        c = self._card()
+        url = "http://127.0.0.1:%d" % self.state["port"]
+        tk.Label(c, text=url, bg=CARD, fg=CYAN, font=("Consolas", 18, "bold")).pack(
+            anchor="w", padx=20, pady=(18, 4))
+        tk.Label(c, text="把这个地址告诉你的答题插件/前端即可。控制台是同一端口的 /panel。",
+                 bg=CARD, fg=MUTED, font=self.f["small"]).pack(anchor="w", padx=20)
+        br = tk.Frame(c, bg=CARD)
+        br.pack(anchor="w", padx=20, pady=16)
+        tk.Button(br, text="打开控制台", command=lambda: webbrowser.open(url + "/panel/"),
+                  bg=CYAN, fg="#04121A", relief="flat", font=self.f["body"], padx=16, pady=6,
+                  cursor="hand2").pack(side="left")
+        tk.Button(br, text="打开 3D 沙盘", command=lambda: webbrowser.open(url + "/panel/3d"),
+                  bg=CARD_HL, fg=TEXT, relief="flat", font=self.f["body"], padx=16, pady=6,
+                  cursor="hand2").pack(side="left", padx=8)
+        tips = self._card()
+        self._label(tips, "接下来：在 OCS 网课助手的设置里，把接口地址填成上面的地址，"
+                          "即可开始使用。遇到问题可以看包内的「README-先读我.md」。",
+                    fg=MUTED, font=self.f["small"]).pack(anchor="w", padx=20, pady=12)
+        self._set_footer(back=False, next_text="关闭窗口", hint="服务会继续在后台运行")
+        self.btn_next.configure(command=self.destroy)
+
+    # ================= 控制台（二次打开） =================
+    def show_console(self):
+        self.idx = -1
+        self._clear()
+        for lb in self.step_labels:
+            lb.configure(fg=MUTED)
+        self._page_head("控制台", "小管家已经安装过。这里可以看运行状态、启动或停止服务。")
+        c = self._card()
+        self.console_status = tk.Label(c, text="检查中…", bg=CARD, fg=MUTED, font=self.f["h2"])
+        self.console_status.pack(anchor="w", padx=20, pady=(18, 4))
+        self.console_detail = tk.Label(c, text="", bg=CARD, fg=MUTED, font=self.f["small"],
+                                       justify="left", anchor="w", wraplength=820)
+        self.console_detail.pack(anchor="w", padx=20, pady=(0, 14))
+        br = tk.Frame(c, bg=CARD)
+        br.pack(anchor="w", padx=20, pady=(0, 18))
+        tk.Button(br, text="启动服务", command=self.console_start, bg=GREEN, fg="#062017",
+                  relief="flat", font=self.f["body"], padx=16, pady=6, cursor="hand2").pack(side="left")
+        tk.Button(br, text="停止服务", command=self.console_stop, bg=RED, fg="#2A0707",
+                  relief="flat", font=self.f["body"], padx=16, pady=6, cursor="hand2").pack(side="left", padx=8)
+        tk.Button(br, text="打开控制台", command=self.console_open, bg=CARD_HL, fg=TEXT,
+                  relief="flat", font=self.f["body"], padx=16, pady=6, cursor="hand2").pack(side="left")
+        tk.Button(br, text="重新配置", command=self.reconfigure, bg=CARD_HL, fg=TEXT,
+                  relief="flat", font=self.f["body"], padx=16, pady=6, cursor="hand2").pack(side="left", padx=8)
+        way = self._card()
+        self._label(way, "重新配置会重新走一遍向导，已填的 Key 不会丢；模式、端口可以改。",
+                    fg=MUTED, font=self.f["small"]).pack(anchor="w", padx=20, pady=12)
+        self._set_footer(back=False, next_text="关闭窗口", hint="服务在后台，关闭窗口不影响")
+        self.btn_next.configure(command=self.destroy)
+        self.refresh_console()
+
+    def refresh_console(self):
+        # 控制台页每 3 秒自排程刷新；离开该页后控件被 _clear 销毁，
+        # 旧回调若继续操作会抛 AttributeError，这里检测到控件不在就停止整条排程。
+        csw = getattr(self, "console_status", None)
+        if csw is None or not csw.winfo_exists():
+            return
+        ok = self.status_ok(self.state["port"])
+        if ok:
+            self.console_status.configure(text="运行中 ●", fg=GREEN)
+            self.console_detail.configure(
+                text="地址：http://127.0.0.1:%d    端口：%d    模式：%s"
+                     % (self.state["port"], self.state["port"],
+                        "联网增强" if self.state["mode"] == "full" else "本地模式"))
+        else:
+            self.console_status.configure(text="已停止 ○", fg=MUTED)
+            self.console_detail.configure(text="当前没有检测到运行中的服务。")
+        self.after(3000, self.refresh_console)
+
+    def console_start(self):
+        if not self.status_ok(self.state["port"]):
+            self.show(8)
+
+    def console_stop(self):
+        try:
+            urllib.request.urlopen("http://127.0.0.1:%d/shutdown" % self.state["port"], timeout=3).read()
+        except Exception:
+            pass
+        # 免费题库聚合器一起关掉，避免后台残留进程
+        self.stop_tiku_adapter()
+        self.after(800, self.refresh_console)
+
+    def console_open(self):
+        webbrowser.open("http://127.0.0.1:%d/panel/" % self.state["port"])
+
+    def reconfigure(self):
+        try:
+            os.remove(STATE_PATH)
+        except Exception:
+            pass
+        self.show(0)
+
+
+def main():
+    if sys.platform == "darwin":
+        try:
+            from ctypes import cdll
+            cdll.LoadLibrary("/System/Library/Frameworks/AppKit.framework/AppKit")
+        except Exception:
+            pass
+    app = Wizard()
+    app.mainloop()
+
+
+if __name__ == "__main__":
+    main()

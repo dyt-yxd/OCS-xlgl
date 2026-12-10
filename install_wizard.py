@@ -1,9 +1,12 @@
 # -*- coding: utf-8 -*-
-"""OCS 小管家 · 图形安装向导
+"""OCS 小管家 · 图形安装向导 / 控制台
 
-双击「启动小管家.bat」进入：
-  - 第一次运行：九步引导（自检 → 装依赖 → 选模式 → 拿 Key → 填写 → 启动）
-  - 之后再打开：变成控制台（看状态、启动/停止、改配置）
+两个独立入口，职责分开：
+  - 双击「启动小管家.bat」（等价命令行参数 --console）：
+    直接进入控制台并自动拉起服务（看状态、启动/停止、改配置），不弹向导。
+  - 双击「安装向导.bat」（等价命令行参数 --wizard）：
+    强制从第一步开始走安装向导（自检 → 装依赖 → 选模式 → 拿 Key → 填写 → 启动）。
+  - 不带参数运行：按 .wizard_state.json 自动判断（已安装进控制台，否则进向导）。
 
 只用 Python 标准库（tkinter），不引入任何额外依赖。
 """
@@ -53,8 +56,8 @@ YANXI_TOKEN_PATH = os.path.join(BASE, "yanxi_token.txt")
 
 
 def find_app_dir():
-    """程序目录：官方包内叫「程序」，源码仓库里叫 src。"""
-    for name in ("程序", "src"):
+    """程序目录：分发包内叫「程序」，公开仓叫「src」，本机开发树叫「答题系统」。"""
+    for name in ("程序", "src", "答题系统"):
         d = os.path.join(BASE, name)
         if os.path.isfile(os.path.join(d, "smart_relay.py")):
             return d
@@ -90,8 +93,10 @@ def fmt_size(n):
 
 
 class Wizard(tk.Tk):
-    def __init__(self):
+    def __init__(self, entry_mode="auto"):
         super().__init__()
+        # entry_mode: "auto"=按状态文件判断；"console"=直接控制台并自动启动；"wizard"=强制向导
+        self.entry_mode = entry_mode
         self.title("OCS 小管家 · 安装向导")
         self.configure(bg=BG)
         # 固定一个保守尺寸：Windows 150% 缩放下会自动再放大 1.5 倍，
@@ -118,7 +123,15 @@ class Wizard(tk.Tk):
         self._lock = threading.Lock()
         self._queue = []
         self._build_shell()
-        self._load_state()
+        if self.entry_mode == "console":
+            # 启动入口：先画控制台，500ms 后自动拉起服务（已在运行则不重复启动）
+            self.show_console()
+            self.after(500, self.console_autostart)
+        elif self.entry_mode == "wizard":
+            # 安装向导入口：无论是否安装过，都从第一页开始
+            self.show(0)
+        else:
+            self._load_state()
         self.after(120, self._drain)
 
     # ---------------- 基础布局 ----------------
@@ -283,6 +296,7 @@ class Wizard(tk.Tk):
 
     def show(self, idx):
         self.idx = idx
+        self.title("OCS 小管家 · 安装向导")
         self._clear()
         self._set_steps()
         getattr(self, "page_%d" % idx)()
@@ -928,8 +942,10 @@ class Wizard(tk.Tk):
                     [sys.executable, "-u", "smart_relay.py"], cwd=APP_DIR, env=env,
                     stdout=log, stderr=subprocess.STDOUT,
                     creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
-            except Exception as e:
-                self._post(lambda: self.launch_fail(str(e)))
+            except Exception as exc:
+                # 默认参数在 lambda 创建时就绑定值：except 结束后异常变量会被 Python 删除，
+                # 直接在 lambda 里引用 e，延迟执行时会抛 NameError，失败原因被 _drain 吞掉。
+                self._post(lambda exc=exc: self.launch_fail(str(exc)))
                 return
             for _ in range(50):
                 time.sleep(0.35)
@@ -970,7 +986,8 @@ class Wizard(tk.Tk):
     # ================= 9 完成 =================
     def page_9(self):
         self._page_head("安装完成",
-                        "服务已经在后台运行。关掉这个窗口不会影响它，下次双击「启动小管家」可以再打开本向导。")
+                        "服务已经在后台运行。关掉这个窗口不会影响它。下次双击「启动小管家」直接进控制台，"
+                        "想改配置就双击「安装向导」。")
         c = self._card()
         url = "http://127.0.0.1:%d" % self.state["port"]
         tk.Label(c, text=url, bg=CARD, fg=CYAN, font=("Consolas", 18, "bold")).pack(
@@ -987,7 +1004,7 @@ class Wizard(tk.Tk):
                   cursor="hand2").pack(side="left", padx=8)
         tips = self._card()
         self._label(tips, "接下来：在 OCS 网课助手的设置里，把接口地址填成上面的地址，"
-                          "即可开始使用。遇到问题可以看包内的「README-先读我.md」。",
+                          "即可开始使用。遇到问题可以看包内的 README.md。",
                     fg=MUTED, font=self.f["small"]).pack(anchor="w", padx=20, pady=12)
         self._set_footer(back=False, next_text="关闭窗口", hint="服务会继续在后台运行")
         self.btn_next.configure(command=self.destroy)
@@ -995,6 +1012,7 @@ class Wizard(tk.Tk):
     # ================= 控制台（二次打开） =================
     def show_console(self):
         self.idx = -1
+        self.title("OCS 小管家 · 控制台")
         self._clear()
         for lb in self.step_labels:
             lb.configure(fg=MUTED)
@@ -1044,6 +1062,66 @@ class Wizard(tk.Tk):
         if not self.status_ok(self.state["port"]):
             self.show(8)
 
+    def console_autostart(self):
+        """启动入口（--console）专用：服务没在跑就自动拉起，进度写进控制台卡片。"""
+        csw = getattr(self, "console_status", None)
+        # 离开控制台页后控件会被销毁，旧回调不再操作
+        if csw is None or not csw.winfo_exists():
+            return
+        if self.status_ok(self.state["port"]):
+            return  # 已在运行，refresh_console 会显示状态
+        if APP_DIR is None:
+            self.console_status.configure(text="无法启动", fg=RED)
+            self.console_detail.configure(text="找不到程序目录（程序/src 下没有 smart_relay.py）。")
+            return
+        self.console_status.configure(text="正在自动启动…", fg=CYAN)
+        self.console_detail.configure(text="正在拉起本地服务，通常 2–5 秒。")
+        env = os.environ.copy()
+        env["OCS_PORT"] = str(self.state["port"])
+        if self.state.get("mode") == "local":
+            # 公开仓旧版 smart_relay 顶层强制要 zhipu_key，本地模式靠这个变量放行；
+            # 新版 relay 不读该变量，设置无副作用。
+            env["OCS_ALLOW_NO_KEY"] = "1"
+
+        def work():
+            # 先拉起免费题库聚合器（仅 Windows；不支持或启动失败都不阻断主流程）
+            if self.tiku_available():
+                self._post(lambda: self.console_detail.configure(
+                    text="正在启动免费题库 tikuAdapter …"))
+                self.start_tiku_adapter()
+            try:
+                self._post(lambda: self.console_detail.configure(
+                    text="正在启动 smart_relay.py …"))
+                log = open(LOG_PATH, "w", encoding="utf-8")
+                self.proc = subprocess.Popen(
+                    [sys.executable, "-u", "smart_relay.py"], cwd=APP_DIR, env=env,
+                    stdout=log, stderr=subprocess.STDOUT,
+                    creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
+            except Exception as exc:
+                # 默认参数绑定，原因同 begin_launch：except 结束后异常变量会被删除
+                self._post(lambda exc=exc: self._console_launch_fail(str(exc)))
+                return
+            for _ in range(50):
+                time.sleep(0.35)
+                if self.proc.poll() is not None:
+                    self._post(lambda: self._console_launch_fail(self._log_tail()))
+                    return
+                if self.status_ok(self.state["port"]):
+                    self._post(self._console_launch_ok)
+                    return
+            self._post(lambda: self._console_launch_fail("等待 17 秒仍未就绪\n" + self._log_tail()))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _console_launch_ok(self):
+        self._save_state()
+        self.refresh_console()
+
+    def _console_launch_fail(self, msg):
+        self.console_status.configure(text="启动失败", fg=RED)
+        self.console_detail.configure(
+            text=msg + "\n可点「启动服务」按向导流程重试，详细日志见 向导启动日志.txt。")
+
     def console_stop(self):
         try:
             urllib.request.urlopen("http://127.0.0.1:%d/shutdown" % self.state["port"], timeout=3).read()
@@ -1071,7 +1149,15 @@ def main():
             cdll.LoadLibrary("/System/Library/Frameworks/AppKit.framework/AppKit")
         except Exception:
             pass
-    app = Wizard()
+    # 两个入口靠参数区分：--console 直接控制台并自动启动，--wizard 强制安装向导
+    args = set(sys.argv[1:])
+    if "--console" in args:
+        entry_mode = "console"
+    elif "--wizard" in args:
+        entry_mode = "wizard"
+    else:
+        entry_mode = "auto"
+    app = Wizard(entry_mode=entry_mode)
     app.mainloop()
 
 

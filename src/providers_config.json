@@ -1,0 +1,8 @@
+{
+  "providers": [
+    {"name": "tiku", "kind": "bank", "enabled": true},
+    {"name": "zhipu_flashx", "kind": "model", "enabled": true},
+    {"name": "zhipu_flash", "kind": "model", "enabled": true},
+    {"name": "yanxi", "kind": "arbiter", "enabled": true}
+  ]
+}

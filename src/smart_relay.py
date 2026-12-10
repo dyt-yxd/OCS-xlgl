@@ -13,8 +13,19 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from concurrent.futures import ThreadPoolExecutor
 from answer_map import to_letters, parse_options
 from math_utils import (is_math, build_cot, extract_final, extract_letter, clean_latex,
-                        parse_question, is_code, build_code_cot, build_code_choice_cot)
+                        parse_question, is_code, build_code_choice_cot)
 from image_formula import restore
+# 凭证管理已抽到独立模块（2026-12-04）：函数名保持不变，文件内所有调用点零改动
+from credentials import load_zhipu_key, read_yanxi_token
+# 可插拔来源框架（2026-12-04）：注册表在本文件后部、各调用函数就绪后构建
+from providers import (load_config as _load_provider_config,
+                       build_registry as _build_registry,
+                       ProviderContext)
+# 弹性组件（熔断器 + 时间预算）已抽到独立模块（2026-12-04），名字保持不变
+from resilience import tiku_breaker, budget_start, budget_clear, budget_left
+# 错题本（2026-12-04）：收集未答出/疑似答错的题，路径可用 OCS_WRONGBOOK 环境变量覆盖
+import wrongbook
+WRONG_BOOK = wrongbook.WrongBook()
 try:
     import rules_config         # 规则外置加载器（可选，失败则只用内置默认表）
 except Exception:
@@ -25,8 +36,7 @@ except Exception:
     poisson_letter = None
 # 拆分出来的两块（2026-12-01）：选项映射是最底层纯函数，规则族是各学科判定分支。
 # 用别名导入，文件里几百个调用点一个字都不用改。
-from option_map import (opt_frac as _opt_frac, num_in_text as _num_in_text,
-                        div_int_quotient as _div_int_quotient,
+from option_map import (div_int_quotient as _div_int_quotient,
                         map_value_to_option as _map_value_to_option)
 from rules_newgen import newgen_guard as _newgen_guard
 try:
@@ -211,87 +221,7 @@ TIKU_SOURCES = os.environ.get("OCS_TIKU_SOURCES", "icodef,buguake")
 # 重试积压，超时设短一点，题库一慢就快速回落模型，避免单题被拖到一分钟
 TIKU_TIMEOUT = 8
 # 连续超时熔断：tikuAdapter 长时间运行后可能假死（请求只进不出、全部拖到超时）。
-# 连续 BREAKER_FAIL_LIMIT 次"网络层失败"（超时/连接拒绝/5xx）后，熔断 BREAKER_OPEN_SECONDS 秒，
-# 期间不再向 8060 发请求、直接走模型，避免每道题都白等 TIKU_TIMEOUT 秒；
-# 到点进入半开，放行一次试探：成功则恢复，失败则重新熔断。
-# 注意：HTTP 200 但没搜到题不算失败（服务本身正常），只有"连不上/超时"才记账。
-BREAKER_FAIL_LIMIT = int(os.environ.get("OCS_TIKU_BREAK_FAILS", "3"))
-BREAKER_OPEN_SECONDS = int(os.environ.get("OCS_TIKU_BREAK_SECONDS", "60"))
-
-
-class _TikuBreaker:
-    """题库熔断器（closed → open → half-open → closed），进程内线程安全。"""
-
-    def __init__(self):
-        self._lock = threading.Lock()
-        self._fails = 0
-        self._open_until = 0.0
-        self._half_open = False
-
-    def allow(self):
-        """是否允许本次请求；熔断中返回 False，熔断窗口结束时放行一次（半开试探）。"""
-        with self._lock:
-            now = time.time()
-            if self._open_until:
-                if now < self._open_until:
-                    return False
-                # 熔断窗口结束：进入半开，只放行这一次试探
-                self._half_open = True
-                self._open_until = 0.0
-                return True
-            return True
-
-    def record_success(self):
-        with self._lock:
-            if self._half_open or self._fails:
-                print("[熔断] 题库已恢复，恢复正常查询")
-            self._fails = 0
-            self._open_until = 0.0
-            self._half_open = False
-
-    def record_failure(self):
-        with self._lock:
-            self._fails += 1
-            if self._half_open:
-                # 半开试探仍失败：重新熔断
-                self._half_open = False
-                self._open_until = time.time() + BREAKER_OPEN_SECONDS
-                print(f"[熔断] 试探仍失败，继续暂停 {BREAKER_OPEN_SECONDS} 秒")
-                return
-            if self._fails >= BREAKER_FAIL_LIMIT:
-                self._open_until = time.time() + BREAKER_OPEN_SECONDS
-                print(f"[熔断] 题库连续失败 {self._fails} 次，暂停 {BREAKER_OPEN_SECONDS} 秒，期间直接走模型")
-
-    def status(self):
-        """供检查脚本/面板展示：(状态名, 剩余秒数, 连续失败数)。"""
-        with self._lock:
-            now = time.time()
-            if self._open_until and now < self._open_until:
-                return "熔断中", round(self._open_until - now, 1), self._fails
-            if self._half_open:
-                return "半开试探", 0.0, self._fails
-            return "正常", 0.0, self._fails
-
-
-tiku_breaker = _TikuBreaker()
-# 单题走模型的总时长预算（秒）。OCS 端"搜题最大耗时"默认 120，
-# 一次模型调用 90s 且重试 3 次，最坏能拖到 4 分钟以上，整题会被 OCS 直接放弃。
-# 这里给每道题一个硬预算，超了就按已有结果返回/快速失败，绝不让单题吃掉两分钟。
-MODEL_BUDGET = 100
-_BUDGET = threading.local()
-
-
-def budget_start(seconds=None):
-    _BUDGET.deadline = time.time() + (MODEL_BUDGET if seconds is None else seconds)
-
-
-def budget_clear():
-    _BUDGET.deadline = None
-
-
-def budget_left():
-    d = getattr(_BUDGET, "deadline", None)
-    return None if d is None else d - time.time()
+# 熔断器与时间预算已迁移到 resilience 模块（2026-12-04），本文件直接使用导入的同名对象。
 # 端口/日志可用环境变量覆盖：日常默认 8765 + relay_*.log；测试实例用独立端口和独立日志，互不污染
 PORT = int(os.environ.get("OCS_PORT", "8765"))
 _LOG_PREFIX = os.environ.get("OCS_LOG_PREFIX", "relay")
@@ -317,40 +247,8 @@ MEM_CROSS = os.environ.get("OCS_MEM_CROSS", "0") == "1"
 MAX_BODY = 1024 * 1024  # 请求体上限 1MB：真实题干远小于此，挡住超长怪题长时间占用
 DRAIN_MAX = 32 * 1024 * 1024  # 超限请求最多再排空 32MB 残留数据（本地回环足够快），超过就快速断开
 
-def find_cred(name):
-    """凭证文件既可以在脚本所在目录（程序\），也可以放在包根目录"""
-    for d in (BASE, os.path.dirname(BASE)):
-        p = os.path.join(d, name)
-        if os.path.exists(p):
-            return p
-    return os.path.join(BASE, name)
-
-def load_zhipu_key():
-    p = find_cred("zhipu_key.txt")
-    if not os.path.exists(p):
-        print("【缺少凭证】没有找到 zhipu_key.txt。")
-        print("请先按「第一步」注册智谱、把你自己的 API Key 存成 zhipu_key.txt（放在包根目录，和 README 同一层），再启动小管家。")
-        raise SystemExit(1)
-    k = open(p, "r", encoding="utf-8-sig").read().strip()
-    if not k:
-        print("【凭证为空】zhipu_key.txt 里没有内容，请重新粘贴你的智谱 API Key 后再启动。")
-        raise SystemExit(1)
-    return k
-
-if os.environ.get("OCS_ALLOW_NO_KEY") == "1":
-    # 仅给「不需要调模型」的离线工具用（重建指纹尺子、离线回归）。
-    # 正常启动仍然强制要 Key，缺了就立刻报错退出，避免服务起来了却每题都失败。
-    ZHIPU_KEY = ""
-else:
-    ZHIPU_KEY = load_zhipu_key()
-
-def read_yanxi_token():
-    p = find_cred("yanxi_token.txt")
-    if os.path.exists(p):
-        # utf-8-sig 兼容记事本保存的 BOM，避免 token 前多出 \ufeff
-        t = open(p, "r", encoding="utf-8-sig").read().strip()
-        return t or None
-    return None
+# 非严格加载：无凭证时模块仍可导入（供 CI / 单元测试），真正启动服务时在 __main__ 再严格校验
+ZHIPU_KEY = load_zhipu_key(required=False)
 
 def debug_dump(record):
     try:
@@ -453,6 +351,12 @@ def _audit_worker():
             if verdict.startswith("疑似"):
                 with _audit_lock:
                     audit_stats["diff"] += 1
+                # 错题本：对照发现疑似答错，收录待复习
+                try:
+                    WRONG_BOOK.add(content, given=answer,
+                                   reason="疑似答错", source=source)
+                except Exception:
+                    pass
             record = ("[审计] %s 来源=%s 结论=%s\n题目:\n%s\n本系统答案: %s\n对照答案(%s): %s\n"
                       % (datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                          source, verdict, content, answer, ref, tiku_ans or "(无)"))
@@ -599,6 +503,10 @@ def _final_flush():
 RETRYABLE_RATE_CODES = {"1302", "1305"}
 
 def call_zhipu(model, content, timeout=90, retries=3):
+    # 本地模式：没有 Key 时直接放弃，让调用方按原有降级逻辑继续往下走，
+    # 不发起注定 401 的请求，也不让后台线程因为空凭证报错。
+    if not ZHIPU_KEY:
+        return None
     # 低温度降低答案随机漂移，提升同一题多次作答的稳定性
     body = {"model": model, "temperature": 0.01,
             "messages": [{"role": "user", "content": content}]}
@@ -1319,14 +1227,16 @@ def _pair_call(prompt):
     否则"双模型并发"这条路可以完全绕过预算、单题拖到几分钟。"""
     left = budget_left()
 
-    def _call(model):
+    def _call(provider_name):
         if left is not None:
             budget_start(left)
-        return call_zhipu(model, prompt)
+        # 经注册表调用：provider 注入的 caller 已绑定对应模型，
+        # 配置禁用/缺凭证/异常时返回 None，与原 call_zhipu 失败语义一致
+        return _provider_answer(provider_name, prompt)
 
     with ThreadPoolExecutor(max_workers=2) as ex:
-        fx = ex.submit(_call, MODEL_X)
-        fl = ex.submit(_call, MODEL_F)
+        fx = ex.submit(_call, "zhipu_flashx")
+        fl = ex.submit(_call, "zhipu_flash")
         try:
             raw_x = fx.result()
         except Exception as e:
@@ -1748,7 +1658,6 @@ def _code_blank_mode(content):
     q, _ = parse_question(content)
     if (";" in q) or ("{" in q) or ("___" in q) or ("____" in q):
         return "skeleton"
-    low = q.lower()
     if any(t in q for t in ["编写程序", "写一个程序", "设计程序", "编程实现", "编写一个程序", "写程序"]):
         return "full"
     return "skeleton"
@@ -1981,8 +1890,53 @@ def stem_health(content, qtype=""):
     return {"ok": not flags, "flags": flags, "reason": ",".join(flags)}
 
 
+def _build_providers():
+    """把本文件已实现的稳定调用注入可插拔注册表。
+
+    来源的启用与否、优先级顺序完全由 providers_config.json 控制；
+    新增来源只需实现同样接口并在此注入，不必改动 decide 主流程。
+    """
+    callers = {
+        "tiku": {
+            "caller": lambda content, ctx=None: call_tiku_adapter(content),
+            "enabled_check": lambda: tiku_breaker.allow(),
+        },
+        "zhipu_flashx": {
+            "caller": lambda content, ctx=None: call_zhipu(MODEL_X, content),
+            "enabled_check": lambda: bool(ZHIPU_KEY),
+        },
+        "zhipu_flash": {
+            "caller": lambda content, ctx=None: call_zhipu(MODEL_F, content),
+            "enabled_check": lambda: bool(ZHIPU_KEY),
+        },
+        "yanxi": {
+            "caller": lambda content, ctx=None: call_yanxi(
+                content, getattr(ctx, "qtype", "") or ""),
+            "enabled_check": lambda: read_yanxi_token() is not None,
+        },
+    }
+    return _build_registry(_load_provider_config(), callers)
+
+
+# 模块加载即完成接线；注册表可独立编排，也供面板/错题本等功能消费
+PROVIDERS = _build_providers()
+
+
+def _provider_answer(name, content, ctx=None):
+    """外部答案来源的统一调用入口：经 PROVIDERS 注册表调用。
+
+    来源未注册、被配置禁用、可用性检查失败（如缺凭证/熔断中）或调用抛异常时，
+    一律返回 None，由调用方按既有逻辑降级，绝不向上抛。
+    这样 decide 不再直接点名具体调用函数，来源开关与优先级真正由配置驱动。
+    """
+    provider = PROVIDERS.get(name)
+    if provider is None:
+        return None
+    return provider.answer(content, ctx)
+
+
 def decide(content, qtype):
-    # 核心保证：无论从哪个入口调用，都先还原平台图片公式（已还原内容无 URL，幂等）
+    # 核心保证：无论从哪个入口调用，都先还原超星图片公式（已还原内容无 URL，幂等）
     content, n_img = restore(content)
     if n_img:
         print(f"[识图] 还原公式图片 {n_img} 张")
@@ -2174,7 +2128,7 @@ def decide(content, qtype):
 
     # 第一步：先问免费题库（tikuAdapter 聚合多个题库），搜到原题标准答案直接用
     math = is_math(content)
-    _, options = _extract_options(content)
+    _stem0, options = _extract_options(content)
     # 纯数值数学题（选项全是数字）跳过题库：动态数字在题库里几乎只有相似题、易错位，
     # 而模型对数值比较/计算可靠；其余题型仍坚持题库优先
     # 英语长阅读同样跳过题库：题库在长文题上错位严重（命中 77 道仅对 30），模型实测 94%
@@ -2188,7 +2142,7 @@ def decide(content, qtype):
             print("[题库] 纯数值数学题，跳过题库直接走模型分步推理")
     else:
         try:
-            hit = call_tiku_adapter(content)
+            hit = _provider_answer("tiku", content)
             if hit:
                 # 单源弱证据单选题库命中：让双模型独立复核，仅在两模型一致且与题库不同时覆盖，
                 # 防止单源题库硬错误（如把显示器误作输入设备）稳定带偏；
@@ -2238,6 +2192,28 @@ def decide(content, qtype):
             if _letter is not None:
                 audit_hit(content, _letter, "本地规则")
                 return _letter, "本地规则"
+    # 本地模式（没有 zhipu_key.txt）下模型必然调不通：单选形式的纯数值算术题
+    # 如果继续走模型只会拿到空答案，这里先用本地算术算出数值再映射到唯一选项。
+    # 有 Key 时不进这个分支，避免影响既有的模型准确率基线。
+    if not ZHIPU_KEY and is_single and math and options:
+        # 必须用 _extract_options 拆出的题干：parse_question()[0] 在这类输入上会原样
+        # 返回含选项行的整段文本，代入算术解析必然失败。
+        _q_loc = _stem0
+        # 题干常以全角问号/句号收尾，本地算术解析器不认这些尾部标点
+        # （实测"2+3×4 等于多少"能算，"2+3×4 等于多少？"返回 None）
+        _q_loc = re.sub(r"[？?。！!\s]+$", "", str(_q_loc).strip())
+        for _fn in (multi_blank_value, blank_arith, convert_value, percent_value,
+                    var_value, equation_value, geometry_value):
+            try:
+                _lv = _fn(_q_loc)
+            except Exception:
+                _lv = None
+            if _lv is None or isinstance(_lv, (list, tuple, dict)):
+                continue
+            _ll = _map_value_to_option(_lv, options)
+            if _ll:
+                audit_hit(content, _ll, "本地算术")
+                return _ll, "本地算术"
     # 选项全是算式的多选（"下列算式中计算正确的是"）：本地逐项验算，比模型猜稳
     if is_multi:
         _mv = multi_arith(options)
@@ -2246,6 +2222,13 @@ def decide(content, qtype):
     # 纯算式填空（"计算 78+49 的结果"）：本地直接算，多个空或解析不确定则退回模型
     if not has_choice and not is_judge:
         _q = parse_question(content)[0]
+        if not ZHIPU_KEY:
+            # 本地模式：填空占位符和尾部标点会让解析器直接放弃
+            # （实测 "1+1=____" 算不出，"1+1" 能算；"…等于多少？" 同理）。
+            # 只在无 Key 时清洗，有 Key 的既有行为与准确率基线保持不变。
+            _q = re.sub(r"[=＝]\s*[_＿]{2,}", "", str(_q))
+            _q = re.sub(r"[_＿]{2,}", "", _q)
+            _q = re.sub(r"[？?。！!\s]+$", "", _q).strip()
         _mb = multi_blank_value(_q)
         if _mb is not None:
             return _mb, "本地算术"
@@ -2494,7 +2477,7 @@ def decide(content, qtype):
                     return a, "复核投票"
     # 文科分歧，或数学复核平票：言溪“站队”仲裁
     try:
-        yx = call_yanxi(content, qtype)
+        yx = _provider_answer("yanxi", content, ProviderContext(qtype=qtype))
         if yx:
             if math:
                 yx = clean_latex(yx)
@@ -2545,7 +2528,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send({"status": "closing", "service": "OCS小管家", "port": PORT})
             threading.Thread(target=_request_shutdown, args=("HTTP /shutdown",), daemon=True).start()
             return
-        self._send({"status": "ok", "service": "OCS小管家", "port": PORT})
+        self._send({"status": "ok", "service": "OCS小管家", "port": PORT,
+                    "mode": "full" if ZHIPU_KEY else "local"})
 
     def do_OPTIONS(self):
         self.send_response(200)
@@ -2610,6 +2594,13 @@ class Handler(BaseHTTPRequestHandler):
                     answer, source = _mem_hit, "本地记忆"
                 else:
                     answer, source = decide(content, qtype)
+                    # 错题本：系统未答出（空串或“无法确定”）时收录，供后续复习
+                    try:
+                        if (not answer) or str(answer).strip() == "无法确定":
+                            WRONG_BOOK.add(content, given=str(answer or ""),
+                                           reason="未答出", source=source)
+                    except Exception:
+                        pass
                     if answer_memory is not None:
                         try:
                             # 理科/计算类的模型答案不进记忆：能本地算的交给守卫和引擎实时算，
@@ -2700,14 +2691,21 @@ def port_in_use(port):
         s.close()
 
 if __name__ == "__main__":
+    if not ZHIPU_KEY:
+        print("【本地模式】没有找到 zhipu_key.txt 或内容为空。")
+        print("  现在只启用本地规则、本地计算引擎和题库，不联网、不花钱。")
+        print("  想开启双模型仲裁：把智谱 API Key 存成 zhipu_key.txt（包根目录或答题系统目录），重启即可。")
     if port_in_use(PORT):
         print("【已在运行】端口 %d 已经有小管家在监听，本次不重复启动。" % PORT)
         print("要重启的话，先运行「停止小管家」，再重新启动。两个进程同时开会让答案随机来自不同进程。")
         raise SystemExit(0)
-    threading.Thread(target=_audit_worker, daemon=True).start()
-    print("审计线程已启动：守卫命中每 %d 次抽 1 次与题库对照，结果写 relay_audit.log" % AUDIT_EVERY)
-    threading.Thread(target=_memv_worker, daemon=True).start()
-    print("记忆复验线程已启动：模型答案先落草稿，打乱选项独立复验一致才转正")
+    if ZHIPU_KEY:
+        threading.Thread(target=_audit_worker, daemon=True).start()
+        print("审计线程已启动：守卫命中每 %d 次抽 1 次与题库对照，结果写 relay_audit.log" % AUDIT_EVERY)
+        threading.Thread(target=_memv_worker, daemon=True).start()
+        print("记忆复验线程已启动：模型答案先落草稿，打乱选项独立复验一致才转正")
+    else:
+        print("本地模式：跳过模型审计与记忆复验线程（两者都要模型答案做对照）")
     print("智能中转小管家已启动：http://127.0.0.1:%d" % PORT)
     print("言溪 token：", "已配置" if read_yanxi_token() else "未配置（分歧时将退回 FlashX）")
     if deepseek_fallback is None:

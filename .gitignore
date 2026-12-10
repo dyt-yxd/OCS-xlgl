@@ -13,6 +13,8 @@ env.txt
 answer_memory.db*
 answer_count_*.json
 zhipu_balance.txt
+ocs_relay_config.json
+src/providers/__pycache__/
 usage/
 __pycache__/
 *.pyc

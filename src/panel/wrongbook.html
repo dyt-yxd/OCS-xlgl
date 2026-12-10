@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>错题本 · OCS 小管家</title>
+<style>
+  :root{
+    --bg:#070d18; --card:#0e1728; --line:rgba(120,200,255,.14);
+    --cyan:#5ee7f2; --violet:#b9a3ff; --txt:#e6f0fa; --sub:#8aa2b8;
+    --green:#5fe0a0; --red:#ff8ba0;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(1200px 600px at 80% -10%,rgba(185,163,255,.12),transparent),
+       radial-gradient(1000px 500px at -10% 10%,rgba(94,231,242,.10),transparent),var(--bg);
+       color:var(--txt);font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif;padding:34px 26px 90px}
+  .wrap{max-width:1080px;margin:0 auto}
+  h1{font-size:24px;margin:0 0 4px;letter-spacing:.02em}
+  h1 .g{background:linear-gradient(135deg,var(--cyan),var(--violet));
+       -webkit-background-clip:text;background-clip:text;color:transparent}
+  .meta{color:var(--sub);font-size:13px;margin-bottom:22px}
+  .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:20px}
+  .stats{display:flex;gap:8px;flex-wrap:wrap}
+  .pill{padding:6px 13px;border:1px solid var(--line);border-radius:99px;font-size:13px;color:var(--sub);background:rgba(255,255,255,.02)}
+  .pill b{color:var(--cyan)}
+  .pill.warn b{color:var(--violet)}
+  .pill.ok b{color:var(--green)}
+  button{cursor:pointer;border:1px solid var(--line);background:rgba(94,231,242,.08);color:var(--cyan);
+         padding:7px 15px;border-radius:99px;font-size:13px;transition:.15s}
+  button:hover{filter:brightness(1.15)}
+  button.ghost{background:transparent;color:var(--sub)}
+  button.good{background:rgba(95,224,160,.1);color:var(--green);border-color:rgba(95,224,160,.28)}
+  button.bad{background:rgba(255,139,160,.1);color:var(--red);border-color:rgba(255,139,160,.28)}
+  button.danger{background:rgba(255,107,128,.08);color:var(--red);border-color:rgba(255,107,128,.25)}
+  .card{background:linear-gradient(180deg,rgba(255,255,255,.02),transparent),var(--card);
+        border:1px solid var(--line);border-radius:16px;padding:18px 20px;margin-bottom:14px}
+  .card.done{opacity:.5}
+  .card.due{border-color:rgba(185,163,255,.4)}
+  .tags{display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap}
+  .tag{font-size:12px;padding:3px 10px;border-radius:99px}
+  .tag.reason{background:rgba(185,163,255,.14);color:var(--violet)}
+  .tag.src{background:rgba(94,231,242,.12);color:var(--cyan)}
+  .tag.stage{background:rgba(95,224,160,.12);color:var(--green)}
+  .tag.ok{background:rgba(80,220,150,.14);color:var(--green)}
+  .tag.due{background:rgba(255,139,160,.14);color:var(--red)}
+  pre.q{white-space:pre-wrap;word-break:break-word;margin:0 0 12px;font-family:inherit;font-size:14.5px}
+  .info{display:flex;flex-wrap:wrap;gap:16px;color:var(--sub);font-size:13px;margin-bottom:14px}
+  .info b{color:var(--txt);font-weight:600}
+  .acts{display:flex;gap:10px;flex-wrap:wrap}
+  .empty{text-align:center;color:var(--sub);padding:70px 0;border:1px dashed var(--line);border-radius:16px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1><span class="g">错题本</span> · 间隔重复复习</h1>
+  <div class="meta">按 1→2→4→7→15→30 天阶梯安排复习：回忆成功就推后，忘了就重来，走完六级即掌握。只存本地。</div>
+  <div class="bar">
+    <div class="stats">
+      <span class="pill">到期复习 <b id="c-due">0</b></span>
+      <span class="pill warn">待安排 <b id="c-up">0</b></span>
+      <span class="pill ok">已掌握 <b id="c-done">0</b></span>
+      <span class="pill">总计 <b id="c-all">0</b></span>
+    </div>
+    <button id="f-due" class="ghost">只看到期</button>
+    <button id="f-all" class="ghost">看全部</button>
+    <button id="refresh">刷新</button>
+  </div>
+  <div id="list"></div>
+</div>
+<script>
+  let items = [];
+  let showAll = false;
+  // 与后端 INTERVALS_DAYS 对齐的阶段文案
+  const STAGE_LABEL = ["新题","第1级 · 1天","第2级 · 2天","第3级 · 4天",
+                       "第4级 · 7天","第5级 · 15天","第6级 · 30天"];
+
+  function fmtTime(ts){
+    try{ return new Date(ts * 1000).toLocaleString("zh-CN", {hour12:false}); }
+    catch(e){ return ""; }
+  }
+  function relDue(due){
+    const ms = due * 1000 - Date.now();
+    if(ms <= 0) return "已到期";
+    const d = Math.floor(ms / 86400000);
+    const h = Math.floor(ms % 86400000 / 3600000);
+    if(d >= 1) return d + " 天后到期";
+    if(h >= 1) return h + " 小时后到期";
+    return "今天内到期";
+  }
+  function isDue(x){ return !x.reviewed && x.due * 1000 <= Date.now(); }
+  function esc(s){
+    return String(s == null ? "" : s).replace(/[&<>"']/g, c =>
+      ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+  async function post(url, body){
+    const r = await fetch(url, {method:"POST",
+      headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
+    return (await r.json()).ok;
+  }
+  function sortItems(a, b){
+    // 到期在前，其次未到期，已掌握最后；同组按 due 升序
+    const rank = x => x.reviewed ? 2 : (isDue(x) ? 0 : 1);
+    const ra = rank(a), rb = rank(b);
+    return ra === rb ? (a.due - b.due) : ra - rb;
+  }
+  function render(){
+    const list = document.getElementById("list");
+    const dueN = items.filter(isDue).length;
+    const upN = items.filter(x => !x.reviewed && !isDue(x)).length;
+    const doneN = items.filter(x => x.reviewed).length;
+    document.getElementById("c-due").textContent = dueN;
+    document.getElementById("c-up").textContent = upN;
+    document.getElementById("c-done").textContent = doneN;
+    document.getElementById("c-all").textContent = items.length;
+    let view = items.slice().sort(sortItems);
+    if(!showAll) view = view.filter(x => !x.reviewed);
+    if(!view.length){
+      list.innerHTML = '<div class="empty">'+(showAll?'还没有错题记录':'没有待复习的题，保持住。')+'</div>';
+      return;
+    }
+    list.innerHTML = view.map(x => {
+      const due = isDue(x);
+      const gradeBtns = x.reviewed ? "" :
+        '<button class="good" onclick="doGrade(\''+x.id+'\',true)">记得 ✓</button>'+
+        '<button class="bad" onclick="doGrade(\''+x.id+'\',false)">忘了 ✗</button>';
+      return `
+      <div class="card ${x.reviewed ? "done" : ""} ${due ? "due" : ""}">
+        <div class="tags">
+          <span class="tag reason">${esc(x.reason)}</span>
+          <span class="tag src">${esc(x.source || "未知来源")}</span>
+          <span class="tag stage">${esc(STAGE_LABEL[x.stage] || ("第"+x.stage+"级"))}</span>
+          ${x.reviewed ? '<span class="tag ok">已掌握</span>'
+            : '<span class="tag '+(due?'due':'stage')+'">'+relDue(x.due)+'</span>'}
+        </div>
+        <pre class="q">${esc(x.content)}</pre>
+        <div class="info">
+          <span>系统当时答案：<b>${esc(x.given || "（空）")}</b></span>
+          <span>收录时间：${fmtTime(x.ts)}</span>
+          ${x.reviewed ? "" : "<span>下次复习："+fmtTime(x.due)+"</span>"}
+        </div>
+        <div class="acts">
+          ${gradeBtns}
+          <button class="danger" onclick="doRemove(\''+x.id+'\')">删除</button>
+        </div>
+      </div>`;
+    }).join("");
+  }
+  async function load(){
+    try{
+      const r = await fetch("/api/wrongbook", {cache:"no-store"});
+      const data = await r.json();
+      items = data.items || [];
+    }catch(e){ items = []; }
+    render();
+  }
+  window.doGrade = async function(id, success){
+    if(await post("/api/wrongbook/grade", {id, success})) await load();
+  };
+  window.doRemove = async function(id){
+    if(await post("/api/wrongbook/remove", {id})) await load();
+  };
+  document.getElementById("refresh").onclick = load;
+  document.getElementById("f-due").onclick = ()=>{ showAll=false; render(); };
+  document.getElementById("f-all").onclick = ()=>{ showAll=true; render(); };
+  load();
+  setInterval(load, 8000);
+</script>
+</body>
+</html>

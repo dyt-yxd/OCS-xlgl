@@ -1,0 +1,210 @@
+# OCS 小管家 · 面板设计规范
+
+> 适用范围：`答题系统\panel\` 下四个页面（`console.html` / `show.html` / `show3d.html` / `wrongbook.html`）。
+> 本文是改 UI 的唯一口径。数值全部来自本工程实测，不使用外部设计系统的值。
+> 上位原则：**每个像素都要有动机。** 一个修饰只有能"传达状态变化"或"把注意力引向高优先级动作"时才保留，否则删掉。
+> 冲突时的取舍优先级：正确性 > 可用性（可读、可点、不卡）> 一致性 > 视觉惊艳 > 新奇。
+
+---
+
+## 1. 视觉主题与氛围
+
+这是个**本地运行、离线可用**的运维面板，不是营销页。气质取向是"仪表台"：安静、密、可扫读，靠信息层级和留白撑着，不靠光效。
+
+- 四套主题全部保留：`aurora`（极光，深色默认）、`porcelain`（瓷白，浅色）、`magma`（熔岩）、`midnight`（午夜青）。
+- 背景是**单一平色** + 最多一处不超过 12% 不透明度的方向光（`radial-gradient(900px 360px at 18% 0%, var(--raw-light), transparent 70%)`）。工作区必须干净。
+- 青紫（`#5ee7f2` / `#a78bfa`）只作为强调色出现：主按钮、当前选中态、数据系列第一条。**不做大面积渐变场、不做极光光球。**
+- 不用装饰性纹理、不用暗角、不用扫描线。3D 页的 canvas 上不叠任何 CSS 滤镜或 `backdrop-filter`（每帧两次全屏合成，集显会掉到 30 帧以下）。
+- 字体一律系统栈：`"Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif`。不引外部字体、不引 CDN，包要能断网用。
+- `porcelain` 不加暖纸感、不换衬线字。浅色就保持中性偏冷的米白（`#f4f4ef`）+ 系统无衬线。
+
+**现状实测（四页合计）**：`border` 16 处、`box-shadow` 4 处、`linear-gradient` 16 处（全部是每页 4 个主题色片，属功能件）、`backdrop-filter` 0、emoji 0、外链 0。
+
+## 2. 色板与语义角色
+
+三层结构，改色只动第一层。
+
+### 2.1 原始层（唯一放色值的地方）
+
+`body[data-theme="<name>"]` 上，四套各一份。
+
+| 原始变量 | aurora | porcelain | magma | midnight |
+|---|---|---|---|---|
+| `--raw-bg` | `#070a10` | `#f4f4ef` | `#0d0705` | `#04100f` |
+| `--raw-surface` | `#0f1520` | `#ffffff` | `#160d09` | `#0a1c1a` |
+| `--raw-surface-2` | `#151d29` | `#fbfbf7` | `#1e120c` | `#0f2421` |
+| `--raw-line` | `#1e2834` | `#e3e3da` | `#2a1a12` | `#153029` |
+| `--raw-line-2` | `#2b3746` | `#cdcec2` | `#3b251a` | `#20463a` |
+| `--raw-text` | `#edf1f7` | `#14161a` | `#f5efea` | `#e8f5f1` |
+| `--raw-text-dim` | `#8b96a8` | `#5f6875` | `#a08d82` | `#7fa39b` |
+| `--raw-text-faint` | `#5c6675` | `#98a1ad` | `#6b5a50` | `#4e6f68` |
+| `--raw-accent` | `#5ee7f2` | `#0b83b8` | `#ff7a45` | `#22d3ee` |
+| `--raw-accent-2` | `#a78bfa` | `#7c3aed` | `#ffd166` | `#34d399` |
+| `--raw-ok` | `#4ade80` | `#15803d` | `#4ade80` | `#34d399` |
+| `--raw-bad` | `#fb7185` | `#c0263a` | `#fb7185` | `#fb7185` |
+| `--raw-light` | `rgba(94,231,242,.10)` | `rgba(11,131,184,.07)` | `rgba(255,122,69,.10)` | `rgba(34,211,238,.09)` |
+
+数据系列（柱状图/环形图/流程色）`--raw-d1`–`--raw-d5`：aurora `#5ee7f2 #a78bfa #64748b #f472b6 #2dd4bf`；porcelain `#0b83b8 #7c3aed #94a3b8 #d97706 #0d9488`；magma `#ff7a45 #ffd166 #8b6a5a #f43f5e #7ee787`；midnight `#22d3ee #34d399 #475569 #a78bfa #fbbf24`。
+
+### 2.2 语义层（页面只许用这一层）
+
+挂在 **`body`** 上，**不能挂 `:root`** —— 自定义属性里的 `var()` 在声明它的元素上求值，`:root`(html) 拿不到 `body[data-theme]` 上的 `--raw-*`，会导致整页退回白底。
+
+| 语义变量 | 指向 | 用在哪 |
+|---|---|---|
+| `--bg` | `--raw-bg` | 页面底色 |
+| `--surface` | `--raw-surface` | 卡片、面板、弹层 |
+| `--surface-2` | `--raw-surface-2` | 卡内次级块、输入框、hover 底 |
+| `--line` | `--raw-line` | 分隔线、1px 描边 |
+| `--line-strong` | `--raw-line-2` | 强分隔、可点元素描边 |
+| `--text` / `--text-dim` / `--text-faint` | 三级文字 | 主文 / 说明 / 辅助 |
+| `--accent` | `--raw-accent` | 主按钮、选中态、首要 KPI、系列第一条 |
+| `--accent-2` | `--raw-accent-2` | 次要强调、系列第二条 |
+| `--accent-soft` | `color-mix(in srgb, var(--accent) 14%, transparent)` | 选中底、hover 底 |
+| `--ok` / `--bad` | 语义绿 / 红 | 运行/停止、成功/失败。**必须配文字**，不能只用颜色 |
+
+兼容别名（`--panel` `--stroke` `--txt` `--dim` `--a1` `--c1`…`--c5`、3D 页的 `--cy` `--pu` `--txt` `--dim` `--dim2` `--line2`）只用于让历史规则不断色，新代码不许再用。
+
+### 2.3 状态色规矩
+
+- 状态点必须"色点 + 文字"成对出现（`运行` / `停止`），色盲用户也能读。
+- 绿色只表示"在线/正常"，红色只表示"故障/失败"，橙色只表示"进行中/待办"。不拿状态色做装饰。
+
+## 3. 字体层级
+
+单一字体族，靠字号、字重、颜色拉开层级。数字一律 `font-variant-numeric: tabular-nums`，防止刷新时跳动。
+
+| 角色 | 字号 / 字重 | 说明 |
+|---|---|---|
+| 展示大标题（show 首屏） | 56px / 300，`letter-spacing:-.025em` | 仅 `show.html` 首屏一处；窄屏降到 40 / 32 |
+| 首要 KPI | 52px / 300 | `console` 概览区左大数；`show` 用 36px |
+| 次级 KPI | 36px / 300 | `show` 的 `.cell .n`、`3d` 的 `.stat .n` 19px |
+| 区块标题 | 20–24px / 500–600 | 各页 `h1` 24px、`h2` 20px |
+| 小标题 | 14–16px / 600 | 卡片标题 |
+| 正文 | 13.5–15px / 400，行高 1.6–1.95 | 说明段落 12–12.5px，行高 1.85 |
+| 辅助 / 标签 | 11–11.5px / 400，`--text-faint` | 单位、时间戳、图例 |
+| 极小 | 9.5–10.5px | 只用于角标、轴标；不再用于"eyebrow 小标签" |
+
+规则：
+
+- 不写全大写 + 大字距的等宽小标签（`01 — OVERVIEW // ACTIVE`、`RELAY SANDBOX`、`LOCAL ANSWER RELAY` 这类），这类一律删除或改成正常中文小标题。
+- 标题和按钮前不加 emoji。
+- 渐变文字（`background-clip:text`）已全部删除，强调靠 `color:var(--accent)`。
+
+## 4. 组件状态
+
+| 组件 | 常态 | hover | active / 选中 | 禁用 / 无数据 |
+|---|---|---|---|---|
+| 主按钮 `.btn-primary` | 底 `--accent`，字 `#04121a` | 亮度降 6% | `translateY(1px)` | `opacity:.45` + `cursor:not-allowed` |
+| 次级按钮 `.btn` | 透明底 + `1px --line-strong` | 底 `--surface-2`，字转 `--text` | 底 `--accent-soft`，字 `--accent` | 同上 |
+| 可点行 `.row` | 无底 | `background:var(--surface-2)` + `translateY(-2px)`，150ms | 左侧 3px `--accent` 竖条 | — |
+| 卡片 / 区块 | 底 `--surface`，圆角 `--r-lg`，无描边 | 无（非交互不加） | 选中时 `--e1` | 内容位显示 `—`，不显示 0 冒充数据 |
+| 分段控件 `.chip` | `--surface-2`，字 `--text-dim` | 字转 `--text` | `--accent` 底 + 深色字 | — |
+| 弹层 `.sheet` | `0.95 → 1`，240ms `cubic-bezier(.2,.8,.2,1)` | — | — | `Esc` 关闭，点遮罩关闭 |
+| 状态点 `.dot` | 8px 圆 + 文字 | — | — | — |
+| 输入框 | 底 `--surface-2`，无描边 | 描边 `--line-strong` | `:focus-visible` 外环 `0 0 0 2px var(--accent-soft)` | — |
+
+动效可用清单（按页面分配，**不是每页都加**）：
+
+| 页面 | 允许的动效 |
+|---|---|
+| `show` | 滚动叙事联动（左列表切换 + 右 SVG 管线点亮）、分区块进场（`opacity` + `translateY(8px)`，间隔 40ms）、KPI 数字滚动（600ms，仅首次）、一层视差（背景慢于前景，封顶 60px） |
+| `console` | KPI 数字滚动（仅首次）、分区进场（8px + 40ms）、可点行 hover 上浮 `-2px`/150ms、弹窗 `0.95→1`/240ms |
+| `show3d` | 选中节点边缘流光（走一圈 1.2s，仅选中时）、相机缓动、连线光点表示流向 |
+| `wrongbook` | 列表项错峰进场（`translateY(6px)` + `opacity`，间隔 40ms 封顶 240ms）、展开答案高度过渡（`grid-template-rows` `0fr↔1fr`，240ms） |
+
+硬参数：只动 `transform` / `opacity`（高度过渡例外，走 `grid-template-rows`）；进场减速、离场更快；弹层 0.2–0.3s；全局必须有 `prefers-reduced-motion: reduce` 降级（现四页齐备）。
+
+## 5. 间距与栅格
+
+- 8pt 网格，只有六档：`--s1:8` `--s2:16` `--s3:24` `--s4:32` `--s5:40` `--s6:64`。不再出现 14px / 18px / 22px 这类散值。
+- 圆角只有三档：`--r-sm:8`（小件、标签、按钮）/ `--r:12`（中间态）/ `--r-lg:16`（卡片、面板）。胶囊用 `--r-pill:99px`。原来 24 处散值已全部收进变量。
+- 主工作区**非对称**，不做等宽平铺：`console` 用 `1.35fr 1fr`（概览）、`1.55fr 1fr`（图表、运行）；`show` 用 `1.45fr .55fr`（叙事）、`1.25fr 1fr`（厂商）。
+- 区块之间只用一条 `1px var(--line)` 分隔（`.zone + .zone{border-top}`），**不再给每块都套 border + shadow**。区内靠留白、分隔线、字重分层。
+- 页面外边距：`console` 32px、`show` 40px、`wrongbook` 40px（窄屏降到 16px）。`show3d` 是满屏三栏，无外边距。
+
+## 6. 阴影与层级
+
+| 层级 | 变量 | 值 | 用在哪 |
+|---|---|---|---|
+| 0 | `--e0` | `none` | 默认。绝大多数容器**就该没有阴影** |
+| 1 | `--e1` | `0 0 0 1px var(--line), 0 1px 2px rgba(0,0,0,.24)` | 需要离开页面一点的卡（首要 KPI、需要强调的单块） |
+| 2 | `--e2` | `0 0 0 1px var(--line-strong), var(--raw-shadow-lg)` | 浮层：弹窗、抽屉 |
+
+`box-shadow` 现状：`console` 3 处、`show` 1 处、`show3d` 0 处、`wrongbook` 0 处，合计 4 处（改前 12 处）。新增容器**默认 `--e0`**，需要才升一档，不许叠两层阴影。
+
+## 7. Do 与 Don't
+
+**Do**
+
+- 每个修饰先问"它传达了什么状态变化"；答不出来就删。
+- 用留白和分隔线分区，而不是给每块加描边。
+- 状态一定"颜色 + 文字"成对。
+- 数字用 `tabular-nums`，缺数据显示 `—`。
+- 断网可用：图标用内联 SVG，字体用系统栈，库只用 `lib/` 里的本地文件。
+- 改完一页立刻起服务确认 200 + 截图看一眼再改下一页。
+
+**Don't**（来自《LLM UI Smells》，本工程已清零的项不许回潮）
+
+1. 等宽/大字距小标签当"眉毛"（`01 — OVERVIEW // ACTIVE`）。
+2. 把实现细节写给用户看（"基于 xxx 架构"、"纯前端处理"、"全部几何体由代码程序化生成"）。
+3. 假装在跳的徽章：常态却做呼吸灯的绿点、无意义的 `VERIFIED`。
+4. 紫色渐变 + 极光光球单一文化（背景大面积渐变场已删除，青紫只做强调色）。
+5. 卡片套卡片、卡片里再套网格。
+6. 标题和按钮前挂 emoji。
+7. 营销腔：赋能 / 解锁 / 一站式 / 极速 / 丝滑 / 强大 / 全新体验 / 焕新。
+8. 二阶 AI 味：为了躲紫色，集体改成米黄纸底 + 衬线字 + 陶土色 + 标题前双斜杠。
+9. 常驻呼吸光、与场景无关的扫描线、随机漂移粒子、页面一打开就在转的光。
+10. 用 CSS 滤镜或 `backdrop-filter` 盖在 3D canvas 上（要用就走 WebGL 内部改材质）。
+11. 引入任何外部 CDN（字体、图标、JS）。
+12. 为一个效果重写整个大文件 —— 51KB / 70KB 的页面用定向修改。
+
+## 8. 响应式断点
+
+| 断点 | 命中后 |
+|---|---|
+| `> 1100px` | 完整三栏（`show3d`）/ 非对称双列（`console` `/ `show`） |
+| `≤ 1100px` | `console` 图表与运行区转单列；`show3d` 收掉左右侧栏只留 canvas |
+| `≤ 1000px` | `show` 叙事区转单列并隐藏 SVG 管线，KPI 2 列，三卡与厂商区转单列 |
+| `≤ 720px` | 外边距降到 16px，KPI 单列，`show` 的区块标题与提示改上下排，`console` 隐藏搜索框、弹层 KV 单列 |
+
+验收宽度固定三档：**1440 / 1024 / 390**。390 下不许出现横向滚动条，不许文字压字。
+
+## 9. 给 Agent 的速查提示词
+
+改这个面板的 UI 时，把下面这段直接当约束用：
+
+```
+你在改 OCS 小管家 8770 面板（答题系统\panel\ 下 console/show/show3d/wrongbook 四个 HTML）。
+先读 答题系统\panel\DESIGN.md，它是唯一口径。
+
+硬约束：
+- 令牌三层：原始层 body[data-theme] 只放 --raw-*，语义层和层级层必须挂 body，不能挂 :root。
+- 颜色只用语义变量（--bg --surface --surface-2 --line --text --text-dim --accent…），不写裸色值。
+- 新容器默认 --e0；圆角只用 --r-sm/--r/--r-lg；间距只用 --s1..--s6。
+- 图区之间用 1px --line 分隔，不给每块加 border + shadow。
+- 动效按页分配（见 DESIGN.md 第 4 节），不在清单里的不加；只动 transform/opacity。
+- 全局保留 @media (prefers-reduced-motion: reduce) 降级。
+- 不引外部 CDN、不加 emoji、不写营销词、不把实现细节写进界面。
+- 不改端口 / API 路径 / /status 返回结构；前端只读现有字段。
+- 大文件用定向修改，改完立刻起 8770 确认 200 并截图。
+
+判据：每个像素都要有动机。答不出"它传达了什么状态"的修饰，删掉。
+```
+
+---
+
+## 附：本文件对应的实测基线（2026-12-11）
+
+| 文件 | 字节 | border | box-shadow | linear-gradient | radial-gradient | backdrop-filter | @keyframes | reduced-motion |
+|---|---|---|---|---|---|---|---|---|
+| console.html | 59,154 | 5 | 3 | 4 | 1 | 0 | 2 | 1 |
+| show.html | 25,477 | 2 | 1 | 4 | 1 | 0 | 0 | 1 |
+| show3d.html | 76,421 | 6 | 0 | 4 | 0 | 0 | 1 | 2 |
+| wrongbook.html | 14,500 | 3 | 0 | 4 | 0 | 0 | 1 | 1 |
+
+`border-radius` 计数 54 处，但全部走 `--r-sm` / `--r` / `--r-lg` / `--r-pill` 四档令牌，散值 0。
+`class="card"` 由 19 降到 0（`console`），改为 4 个 `.zone` 功能区。
+外链 0，emoji 0，`backdrop-filter` 0。
+
+已知待收敛项：字号仍存在 18 档散值（目标 7 档），另行处理。

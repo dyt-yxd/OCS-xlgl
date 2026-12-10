@@ -1,70 +1,190 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
+<link rel="icon" href="data:,">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>错题本 · OCS 小管家</title>
 <style>
-  :root{
-    --bg:#070d18; --card:#0e1728; --line:rgba(120,200,255,.14);
-    --cyan:#5ee7f2; --violet:#b9a3ff; --txt:#e6f0fa; --sub:#8aa2b8;
-    --green:#5fe0a0; --red:#ff8ba0;
+  /* ===== 令牌 · 三层（与 console / show 同一套） ===== */
+
+  /* 1. 原始层 */
+  body[data-theme="aurora"]{
+    --raw-bg:#070a10; --raw-surface:#0f1520; --raw-surface-2:#151d29;
+    --raw-line:#1e2834; --raw-line-2:#2b3746;
+    --raw-text:#edf1f7; --raw-text-dim:#8b96a8; --raw-text-faint:#5c6675;
+    --raw-accent:#5ee7f2; --raw-accent-2:#a78bfa;
+    --raw-ok:#4ade80; --raw-bad:#fb7185;
+    --raw-light:rgba(94,231,242,.10); --raw-shadow-lg:0 24px 60px rgba(0,0,0,.55);
   }
+  body[data-theme="porcelain"]{
+    --raw-bg:#f4f4ef; --raw-surface:#ffffff; --raw-surface-2:#fbfbf7;
+    --raw-line:#e3e3da; --raw-line-2:#cdcec2;
+    --raw-text:#14161a; --raw-text-dim:#5f6875; --raw-text-faint:#98a1ad;
+    --raw-accent:#0b83b8; --raw-accent-2:#7c3aed;
+    --raw-ok:#15803d; --raw-bad:#c0263a;
+    --raw-light:rgba(11,131,184,.07); --raw-shadow-lg:0 20px 50px rgba(18,22,30,.14);
+  }
+  body[data-theme="magma"]{
+    --raw-bg:#0d0705; --raw-surface:#160d09; --raw-surface-2:#1e120c;
+    --raw-line:#2a1a12; --raw-line-2:#3b251a;
+    --raw-text:#f5efea; --raw-text-dim:#a08d82; --raw-text-faint:#6b5a50;
+    --raw-accent:#ff7a45; --raw-accent-2:#ffd166;
+    --raw-ok:#4ade80; --raw-bad:#fb7185;
+    --raw-light:rgba(255,122,69,.10); --raw-shadow-lg:0 24px 60px rgba(0,0,0,.6);
+  }
+  body[data-theme="midnight"]{
+    --raw-bg:#04100f; --raw-surface:#0a1c1a; --raw-surface-2:#0f2421;
+    --raw-line:#153029; --raw-line-2:#20463a;
+    --raw-text:#e8f5f1; --raw-text-dim:#7fa39b; --raw-text-faint:#4e6f68;
+    --raw-accent:#22d3ee; --raw-accent-2:#34d399;
+    --raw-ok:#34d399; --raw-bad:#fb7185;
+    --raw-light:rgba(34,211,238,.09); --raw-shadow-lg:0 24px 60px rgba(0,0,0,.6);
+  }
+
+  /* 2. 语义层 */
+  body{
+    --bg:var(--raw-bg); --surface:var(--raw-surface); --surface-2:var(--raw-surface-2);
+    --line:var(--raw-line); --line-strong:var(--raw-line-2);
+    --text:var(--raw-text); --text-dim:var(--raw-text-dim); --text-faint:var(--raw-text-faint);
+    --accent:var(--raw-accent); --accent-2:var(--raw-accent-2);
+    --accent-soft:color-mix(in srgb,var(--raw-accent) 14%,transparent);
+    --ok:var(--raw-ok); --bad:var(--raw-bad);
+  }
+
+  /* 3. 层级 / 尺度层 */
+  body{
+    --e0:none;
+    --e1:0 0 0 1px var(--line), 0 1px 2px rgba(0,0,0,.18);
+    --e2:0 0 0 1px var(--line-strong), var(--raw-shadow-lg);
+    --r-sm:8px; --r:12px; --r-lg:16px;
+    --s1:8px; --s2:16px; --s3:24px; --s4:32px; --s5:40px; --s6:64px;
+  }
+
   *{box-sizing:border-box}
-  body{margin:0;background:radial-gradient(1200px 600px at 80% -10%,rgba(185,163,255,.12),transparent),
-       radial-gradient(1000px 500px at -10% 10%,rgba(94,231,242,.10),transparent),var(--bg);
-       color:var(--txt);font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif;padding:34px 26px 90px}
+  body{
+    margin:0; min-height:100vh;
+    background:var(--bg); color:var(--text);
+    font:15px/1.6 "Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif;
+    padding:var(--s4) var(--s5) 96px;
+    -webkit-font-smoothing:antialiased;
+  }
   .wrap{max-width:1080px;margin:0 auto}
-  h1{font-size:24px;margin:0 0 4px;letter-spacing:.02em}
-  h1 .g{background:linear-gradient(135deg,var(--cyan),var(--violet));
-       -webkit-background-clip:text;background-clip:text;color:transparent}
-  .meta{color:var(--sub);font-size:13px;margin-bottom:22px}
-  .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:20px}
-  .stats{display:flex;gap:8px;flex-wrap:wrap}
-  .pill{padding:6px 13px;border:1px solid var(--line);border-radius:99px;font-size:13px;color:var(--sub);background:rgba(255,255,255,.02)}
-  .pill b{color:var(--cyan)}
-  .pill.warn b{color:var(--violet)}
-  .pill.ok b{color:var(--green)}
-  button{cursor:pointer;border:1px solid var(--line);background:rgba(94,231,242,.08);color:var(--cyan);
-         padding:7px 15px;border-radius:99px;font-size:13px;transition:.15s}
-  button:hover{filter:brightness(1.15)}
-  button.ghost{background:transparent;color:var(--sub)}
-  button.good{background:rgba(95,224,160,.1);color:var(--green);border-color:rgba(95,224,160,.28)}
-  button.bad{background:rgba(255,139,160,.1);color:var(--red);border-color:rgba(255,139,160,.28)}
-  button.danger{background:rgba(255,107,128,.08);color:var(--red);border-color:rgba(255,107,128,.25)}
-  .card{background:linear-gradient(180deg,rgba(255,255,255,.02),transparent),var(--card);
-        border:1px solid var(--line);border-radius:16px;padding:18px 20px;margin-bottom:14px}
-  .card.done{opacity:.5}
-  .card.due{border-color:rgba(185,163,255,.4)}
-  .tags{display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap}
-  .tag{font-size:12px;padding:3px 10px;border-radius:99px}
-  .tag.reason{background:rgba(185,163,255,.14);color:var(--violet)}
-  .tag.src{background:rgba(94,231,242,.12);color:var(--cyan)}
-  .tag.stage{background:rgba(95,224,160,.12);color:var(--green)}
-  .tag.ok{background:rgba(80,220,150,.14);color:var(--green)}
-  .tag.due{background:rgba(255,139,160,.14);color:var(--red)}
-  pre.q{white-space:pre-wrap;word-break:break-word;margin:0 0 12px;font-family:inherit;font-size:14.5px}
-  .info{display:flex;flex-wrap:wrap;gap:16px;color:var(--sub);font-size:13px;margin-bottom:14px}
-  .info b{color:var(--txt);font-weight:600}
-  .acts{display:flex;gap:10px;flex-wrap:wrap}
-  .empty{text-align:center;color:var(--sub);padding:70px 0;border:1px dashed var(--line);border-radius:16px}
+
+  .head{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--s2)}
+  h1{font-size:24px;margin:0 0 4px;font-weight:600;letter-spacing:-.01em}
+  h1 .a{color:var(--accent)}
+  .meta{color:var(--text-dim);font-size:13px;margin-bottom:var(--s3);max-width:720px}
+  .themes{display:flex;gap:6px;flex:none;padding-top:4px}
+  .themes button{width:20px;height:20px;padding:2px;border-radius:50%;border:2px solid transparent;
+    background:transparent;transition:transform .15s ease,border-color .15s ease}
+  .themes button:hover{transform:translateY(-2px)}
+  .themes button.on{border-color:var(--text)}
+  .themes button i{display:block;width:100%;height:100%;border-radius:50%}
+  .t-aurora i{background:linear-gradient(135deg,#5ee7f2,#a78bfa)}
+  .t-porcelain i{background:linear-gradient(135deg,#fff,#0b83b8);border:1px solid #d5d5cd}
+  .t-magma i{background:linear-gradient(135deg,#ff7a45,#ffd166)}
+  .t-midnight i{background:linear-gradient(135deg,#22d3ee,#34d399)}
+
+  .bar{display:flex;flex-wrap:wrap;gap:var(--s1);align-items:center;margin-bottom:var(--s3)}
+  .stats{display:flex;gap:6px;flex-wrap:wrap}
+  .pill{padding:5px 12px;border-radius:99px;font-size:12.5px;color:var(--text-dim);background:var(--surface)}
+  .pill b{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
+  .pill.due b{color:var(--accent)}
+  .pill.ok b{color:var(--ok)}
+
+  button{cursor:pointer;font-family:inherit;font-size:12.5px;padding:6px 14px;border-radius:99px;
+    border:1px solid var(--line-strong);background:transparent;color:var(--text-dim);
+    transition:background .15s ease,color .15s ease,border-color .15s ease}
+  button:hover{background:var(--surface-2);color:var(--text);border-color:var(--line-strong)}
+  button.primary{background:var(--accent-soft);color:var(--accent);border-color:transparent}
+  button.primary:hover{background:color-mix(in srgb,var(--accent) 22%,transparent);color:var(--accent)}
+  button.good{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 40%,transparent)}
+  button.good:hover{background:color-mix(in srgb,var(--ok) 12%,transparent);color:var(--ok)}
+  button.bad{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 40%,transparent)}
+  button.bad:hover{background:color-mix(in srgb,var(--bad) 12%,transparent);color:var(--bad)}
+
+  /* 列表项：一层容器，靠留白分区 */
+  .item{background:var(--surface);border-radius:var(--r-lg);padding:var(--s2) var(--s3);
+    margin-bottom:10px;position:relative;overflow:hidden}
+  .item.due::before{content:"";position:absolute;left:0;top:14px;bottom:14px;width:3px;
+    border-radius:2px;background:var(--accent)}
+  .item.done{opacity:.55}
+  .item.done:hover{opacity:.8}
+  .tags{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap}
+  .tag{font-size:11.5px;padding:2px 9px;border-radius:99px;background:var(--surface-2);color:var(--text-dim)}
+  .tag.reason{background:var(--accent-soft);color:var(--accent)}
+  .tag.due{background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--accent)}
+  .tag.ok{background:color-mix(in srgb,var(--ok) 14%,transparent);color:var(--ok)}
+  pre.q{white-space:pre-wrap;word-break:break-word;margin:0 0 12px;
+    font-family:inherit;font-size:14.5px;line-height:1.75}
+
+  /* 展开/收起：高度过渡（0fr ↔ 1fr） */
+  .fold{display:grid;grid-template-rows:1fr;transition:grid-template-rows .24s ease}
+  .fold.folded{grid-template-rows:0fr}
+  .fold > div{overflow:hidden}
+  .info{display:flex;flex-wrap:wrap;gap:var(--s2);color:var(--text-dim);font-size:12.5px;
+    padding:12px 0;border-top:1px solid var(--line);margin-bottom:4px}
+  .info b{color:var(--text);font-weight:600}
+  .acts{display:flex;gap:var(--s1);flex-wrap:wrap;align-items:center}
+  .acts .grow{flex:1}
+
+  .empty{text-align:center;color:var(--text-faint);padding:70px 0;font-size:13.5px;
+    background:var(--surface);border-radius:var(--r-lg)}
+
+  /* 列表项错峰进场 */
+  @keyframes itemIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  .item{animation:itemIn .3s ease-out both}
+
+  @media (max-width:720px){
+    body{padding:var(--s3) var(--s2) 96px}
+    h1{font-size:20px}
+    .head{flex-direction:column}
+    .themes{padding-top:0}
+    .item{padding:var(--s2)}
+    .info{gap:var(--s1);flex-direction:column}
+  }
+
+  @media (prefers-reduced-motion: reduce){
+    *,*::before,*::after{
+      animation-duration:.001ms !important;
+      animation-iteration-count:1 !important;
+      transition-duration:.001ms !important;
+      scroll-behavior:auto !important;
+    }
+    .item{animation:none;opacity:1;transform:none}
+  }
 </style>
 </head>
-<body>
+<body data-theme="aurora">
 <div class="wrap">
-  <h1><span class="g">错题本</span> · 间隔重复复习</h1>
-  <div class="meta">按 1→2→4→7→15→30 天阶梯安排复习：回忆成功就推后，忘了就重来，走完六级即掌握。只存本地。</div>
+
+  <div class="head">
+    <div>
+      <h1><span class="a">错题本</span> · 间隔重复复习</h1>
+      <div class="meta">按 1→2→4→7→15→30 天阶梯安排复习：回忆成功就推后，忘了就重来，走完六级即掌握。只存本地。</div>
+    </div>
+    <div class="themes">
+      <button class="t-aurora on" data-t="aurora" title="极光"><i></i></button>
+      <button class="t-porcelain" data-t="porcelain" title="瓷白"><i></i></button>
+      <button class="t-magma" data-t="magma" title="熔岩"><i></i></button>
+      <button class="t-midnight" data-t="midnight" title="午夜青"><i></i></button>
+    </div>
+  </div>
+
   <div class="bar">
     <div class="stats">
-      <span class="pill">到期复习 <b id="c-due">0</b></span>
-      <span class="pill warn">待安排 <b id="c-up">0</b></span>
+      <span class="pill due">到期复习 <b id="c-due">0</b></span>
+      <span class="pill">待安排 <b id="c-up">0</b></span>
       <span class="pill ok">已掌握 <b id="c-done">0</b></span>
       <span class="pill">总计 <b id="c-all">0</b></span>
     </div>
-    <button id="f-due" class="ghost">只看到期</button>
-    <button id="f-all" class="ghost">看全部</button>
+    <span class="grow" style="flex:1"></span>
+    <button id="f-due" class="primary">只看到期</button>
+    <button id="f-all">看全部</button>
     <button id="refresh">刷新</button>
   </div>
+
   <div id="list"></div>
 </div>
 <script>
@@ -73,6 +193,22 @@
   // 与后端 INTERVALS_DAYS 对齐的阶段文案
   const STAGE_LABEL = ["新题","第1级 · 1天","第2级 · 2天","第3级 · 4天",
                        "第4级 · 7天","第5级 · 15天","第6级 · 30天"];
+
+  /* ===== 主题 ===== */
+  function applyTheme(t){
+    document.body.dataset.theme = t;
+    document.querySelectorAll('.themes button').forEach(b=>b.classList.toggle('on', b.dataset.t===t));
+    try{ localStorage.setItem('ocs-theme', t); }catch(e){}
+  }
+  document.querySelectorAll('.themes button').forEach(b=>b.addEventListener('click', ()=>applyTheme(b.dataset.t)));
+  try{
+    const s = localStorage.getItem('ocs-theme');
+    if(s) applyTheme(s);
+  }catch(e){}
+  try{
+    const q = new URLSearchParams(location.search).get('theme');
+    if(q) applyTheme(q);
+  }catch(e){}
 
   function fmtTime(ts){
     try{ return new Date(ts * 1000).toLocaleString("zh-CN", {hour12:false}); }
@@ -103,6 +239,17 @@
     const ra = rank(a), rb = rank(b);
     return ra === rb ? (a.due - b.due) : ra - rb;
   }
+
+  /* 每项的展开状态，刷新时保留 */
+  const openSet = new Set();
+  window.toggleFold = function(id, btn){
+    const fold = document.getElementById('fold-'+id);
+    if(!fold) return;
+    const folded = fold.classList.toggle('folded');
+    if(folded) openSet.delete(id); else openSet.add(id);
+    btn.textContent = folded ? '展开答案' : '收起答案';
+  };
+
   function render(){
     const list = document.getElementById("list");
     const dueN = items.filter(isDue).length;
@@ -118,29 +265,36 @@
       list.innerHTML = '<div class="empty">'+(showAll?'还没有错题记录':'没有待复习的题，保持住。')+'</div>';
       return;
     }
-    list.innerHTML = view.map(x => {
+    list.innerHTML = view.map((x, i) => {
       const due = isDue(x);
+      const open = openSet.has(x.id);
       const gradeBtns = x.reviewed ? "" :
-        '<button class="good" onclick="doGrade(\''+x.id+'\',true)">记得 ✓</button>'+
-        '<button class="bad" onclick="doGrade(\''+x.id+'\',false)">忘了 ✗</button>';
+        '<button class="good" onclick="doGrade(\''+x.id+'\',true)">记得</button>'+
+        '<button class="bad" onclick="doGrade(\''+x.id+'\',false)">忘了</button>';
       return `
-      <div class="card ${x.reviewed ? "done" : ""} ${due ? "due" : ""}">
+      <div class="item ${x.reviewed ? "done" : ""} ${due ? "due" : ""}" style="animation-delay:${Math.min(i*40,240)}ms">
         <div class="tags">
           <span class="tag reason">${esc(x.reason)}</span>
-          <span class="tag src">${esc(x.source || "未知来源")}</span>
-          <span class="tag stage">${esc(STAGE_LABEL[x.stage] || ("第"+x.stage+"级"))}</span>
+          <span class="tag">${esc(x.source || "未知来源")}</span>
+          <span class="tag">${esc(STAGE_LABEL[x.stage] || ("第"+x.stage+"级"))}</span>
           ${x.reviewed ? '<span class="tag ok">已掌握</span>'
-            : '<span class="tag '+(due?'due':'stage')+'">'+relDue(x.due)+'</span>'}
+            : '<span class="tag '+(due?'due':'')+'">'+relDue(x.due)+'</span>'}
         </div>
         <pre class="q">${esc(x.content)}</pre>
-        <div class="info">
-          <span>系统当时答案：<b>${esc(x.given || "（空）")}</b></span>
-          <span>收录时间：${fmtTime(x.ts)}</span>
-          ${x.reviewed ? "" : "<span>下次复习："+fmtTime(x.due)+"</span>"}
+        <div class="fold ${open ? "" : "folded"}" id="fold-${x.id}">
+          <div>
+            <div class="info">
+              <span>系统当时答案：<b>${esc(x.given || "（空）")}</b></span>
+              <span>收录时间：${fmtTime(x.ts)}</span>
+              ${x.reviewed ? "" : "<span>下次复习："+fmtTime(x.due)+"</span>"}
+            </div>
+          </div>
         </div>
         <div class="acts">
+          <button onclick="toggleFold('${x.id}', this)">${open ? "收起答案" : "展开答案"}</button>
           ${gradeBtns}
-          <button class="danger" onclick="doRemove(\''+x.id+'\')">删除</button>
+          <span class="grow"></span>
+          <button onclick="doRemove('${x.id}')">删除</button>
         </div>
       </div>`;
     }).join("");
@@ -160,8 +314,12 @@
     if(await post("/api/wrongbook/remove", {id})) await load();
   };
   document.getElementById("refresh").onclick = load;
-  document.getElementById("f-due").onclick = ()=>{ showAll=false; render(); };
-  document.getElementById("f-all").onclick = ()=>{ showAll=true; render(); };
+  document.getElementById("f-due").onclick = ()=>{ showAll=false;
+    document.getElementById("f-due").classList.add("primary");
+    document.getElementById("f-all").classList.remove("primary"); render(); };
+  document.getElementById("f-all").onclick = ()=>{ showAll=true;
+    document.getElementById("f-all").classList.add("primary");
+    document.getElementById("f-due").classList.remove("primary"); render(); };
   load();
   setInterval(load, 8000);
 </script>

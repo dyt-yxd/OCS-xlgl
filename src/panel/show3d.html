@@ -6,29 +6,71 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OCS · 系统沙盘</title>
 <style>
-  :root{
-    --bg:#04070d;
-    --line:rgba(94,231,242,.16);
-    --line2:rgba(94,231,242,.34);
-    --txt:#e7f1f8;
-    --dim:#7c8fa4;
-    --dim2:#48596d;
-    --cy:#5ee7f2;
-    --pu:#a78bfa;
-    --mg:#f472b6;
+  /* ===== 令牌 · 三层（与 console / show / wrongbook 同一套） ===== */
+
+  /* 1. 原始层：四主题只在这里换色 */
+  body[data-theme="aurora"]{
+    --raw-bg:#070a10; --raw-surface:#0f1520; --raw-surface-2:#151d29;
+    --raw-line:rgba(94,231,242,.16); --raw-line-2:rgba(94,231,242,.34);
+    --raw-text:#edf1f7; --raw-text-dim:#8b96a8; --raw-text-faint:#5c6675;
+    --raw-accent:#5ee7f2; --raw-accent-2:#a78bfa;
+    --raw-ok:#4ade80; --raw-bad:#fb7185;
+    --raw-shadow-lg:0 24px 60px rgba(0,0,0,.55);
   }
+  body[data-theme="porcelain"]{
+    --raw-bg:#f4f4ef; --raw-surface:#ffffff; --raw-surface-2:#fbfbf7;
+    --raw-line:rgba(20,40,50,.10); --raw-line-2:rgba(20,40,50,.22);
+    --raw-text:#14161a; --raw-text-dim:#5f6875; --raw-text-faint:#98a1ad;
+    --raw-accent:#0b83b8; --raw-accent-2:#7c3aed;
+    --raw-ok:#15803d; --raw-bad:#c0263a;
+    --raw-shadow-lg:0 20px 50px rgba(18,22,30,.14);
+  }
+  body[data-theme="magma"]{
+    --raw-bg:#0d0705; --raw-surface:#160d09; --raw-surface-2:#1e120c;
+    --raw-line:rgba(255,122,69,.16); --raw-line-2:rgba(255,122,69,.34);
+    --raw-text:#f5efea; --raw-text-dim:#a08d82; --raw-text-faint:#6b5a50;
+    --raw-accent:#ff7a45; --raw-accent-2:#ffd166;
+    --raw-ok:#4ade80; --raw-bad:#fb7185;
+    --raw-shadow-lg:0 24px 60px rgba(0,0,0,.6);
+  }
+  body[data-theme="midnight"]{
+    --raw-bg:#04100f; --raw-surface:#0a1c1a; --raw-surface-2:#0f2421;
+    --raw-line:rgba(34,211,238,.16); --raw-line-2:rgba(34,211,238,.34);
+    --raw-text:#e8f5f1; --raw-text-dim:#7fa39b; --raw-text-faint:#4e6f68;
+    --raw-accent:#22d3ee; --raw-accent-2:#34d399;
+    --raw-ok:#34d399; --raw-bad:#fb7185;
+    --raw-shadow-lg:0 24px 60px rgba(0,0,0,.6);
+  }
+
+  /* 2. 语义层 */
+  body{
+    --bg:var(--raw-bg); --surface:var(--raw-surface); --surface-2:var(--raw-surface-2);
+    --line:var(--raw-line); --line-strong:var(--raw-line-2);
+    --text:var(--raw-text); --text-dim:var(--raw-text-dim); --text-faint:var(--raw-text-faint);
+    --accent:var(--raw-accent); --accent-2:var(--raw-accent-2);
+    --accent-soft:color-mix(in srgb,var(--raw-accent) 14%,transparent);
+    --ok:var(--raw-ok); --bad:var(--raw-bad);
+  }
+
+  /* 3. 层级 / 尺度层 + 旧变量别名（原有规则不断色） */
+  body{
+    --e0:none;
+    --e1:0 0 0 1px var(--line), 0 1px 2px rgba(0,0,0,.18);
+    --e2:0 0 0 1px var(--line-strong), var(--raw-shadow-lg);
+    --r-sm:8px; --r:12px; --r-lg:16px;
+    --s1:8px; --s2:16px; --s3:24px; --s4:32px; --s5:40px;
+    --cy:var(--accent); --pu:var(--accent-2);
+    --txt:var(--text); --dim:var(--text-dim); --dim2:var(--text-faint);
+    --line2:var(--line-strong);
+  }
+
   *{box-sizing:border-box;margin:0;padding:0}
   html,body{height:100%;overflow:hidden}
   body{
-    background:var(--bg);color:var(--txt);
+    background:var(--bg);color:var(--text);
     font-family:"Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif;
     font-size:13px;-webkit-font-smoothing:antialiased;
-  }
-  body::before{
-    content:"";position:fixed;inset:0;pointer-events:none;z-index:1;
-    background:
-      radial-gradient(900px 520px at 50% 8%, rgba(94,231,242,.10), transparent 62%),
-      radial-gradient(700px 480px at 82% 88%, rgba(167,139,250,.10), transparent 65%);
+    transition:background .3s ease,color .2s ease;
   }
 
   #app{
@@ -42,51 +84,58 @@
   header{
     grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;
     padding:0 22px;border-bottom:1px solid var(--line);
-    background:linear-gradient(180deg, rgba(6,12,20,.94), rgba(4,7,13,.72));
-    backdrop-filter:blur(10px);
+    background:var(--surface);
   }
   .brand{display:flex;align-items:center;gap:12px}
   .logo{
-    width:32px;height:32px;border-radius:9px;flex:none;
-    background:linear-gradient(135deg,var(--cy),var(--pu));
-    box-shadow:0 0 22px -4px var(--cy);
-    display:grid;place-items:center;font-size:11px;font-weight:800;color:#03121a;letter-spacing:.05em;
+    width:32px;height:32px;border-radius:var(--r-sm);flex:none;
+    background:var(--accent);
+    display:grid;place-items:center;font-size:11px;font-weight:700;color:#03121a;letter-spacing:.04em;
   }
-  .brand b{font-size:15.5px;font-weight:600;letter-spacing:.01em;display:block;line-height:1.25}
-  .brand span{font-size:9px;letter-spacing:.2em;color:var(--dim2);display:block}
+  .brand b{font-size:15.5px;font-weight:600;display:block;line-height:1.25}
   .statusbar{display:flex;align-items:center;gap:22px}
   .st{display:flex;align-items:center;gap:7px;font-size:11.5px;color:var(--dim)}
   .led{width:7px;height:7px;border-radius:50%;background:var(--dim2)}
-  .led.on{background:#4ade80;box-shadow:0 0 10px #4ade80}
-  .led.off{background:#fb7185;box-shadow:0 0 10px #fb7185}
+  .led.on{background:#4ade80}
+  .led.off{background:#fb7185}
   .stat{display:flex;align-items:center;gap:8px}
   .stat i{width:1px;height:22px;background:var(--line)}
-  .stat .n{font-size:19px;font-weight:300;font-variant-numeric:tabular-nums;
-    background:linear-gradient(100deg,var(--cy),var(--pu));
-    -webkit-background-clip:text;background-clip:text;color:transparent}
-  .stat .l{font-size:10px;color:var(--dim2);letter-spacing:.12em}
+  .stat .n{font-size:19px;font-weight:300;font-variant-numeric:tabular-nums;color:var(--accent)}
+  .stat .l{font-size:10px;color:var(--dim2)}
+
+  /* 主题切换 */
+  .themes{display:flex;gap:6px;align-items:center}
+  .themes button{width:18px;height:18px;padding:2px;border-radius:50%;cursor:pointer;
+    border:2px solid transparent;background:transparent;
+    transition:transform .15s ease,border-color .15s ease}
+  .themes button:hover{transform:translateY(-2px)}
+  .themes button.on{border-color:var(--text)}
+  .themes button i{display:block;width:100%;height:100%;border-radius:50%}
+  .t-aurora i{background:linear-gradient(135deg,#5ee7f2,#a78bfa)}
+  .t-porcelain i{background:linear-gradient(135deg,#fff,#0b83b8);border:1px solid #d5d5cd}
+  .t-magma i{background:linear-gradient(135deg,#ff7a45,#ffd166)}
+  .t-midnight i{background:linear-gradient(135deg,#22d3ee,#34d399)}
 
   /* 左清单 */
   aside.left{
     border-right:1px solid var(--line);padding:18px 14px;
-    background:linear-gradient(180deg, rgba(6,12,20,.5), transparent);
-    overflow:auto;
+    background:var(--surface-2);overflow:auto;
   }
-  .pt{font-size:9.5px;letter-spacing:.22em;color:var(--dim2);margin:0 0 12px 4px}
+  .pt{font-size:12px;color:var(--dim);margin:0 0 12px 4px}
   .item{
-    display:flex;align-items:center;gap:9px;padding:9px 10px;border-radius:9px;
+    display:flex;align-items:center;gap:9px;padding:9px 10px;border-radius:var(--r-sm);
     cursor:pointer;border:1px solid transparent;margin-bottom:5px;
-    transition:background .18s ease, border-color .18s ease, transform .18s ease;
+    transition:background .18s ease,border-color .18s ease,transform .15s ease;
   }
-  .item:hover{background:rgba(94,231,242,.055);border-color:var(--line)}
-  .item.on{background:rgba(94,231,242,.1);border-color:var(--line2)}
+  .item:hover{background:var(--accent-soft);border-color:var(--line);transform:translateY(-2px)}
+  .item.on{background:var(--accent-soft);border-color:var(--line-strong)}
   .item .ix{width:18px;height:18px;border-radius:5px;flex:none;display:grid;place-items:center;
-    font-size:9px;font-weight:700;color:#03121a;background:linear-gradient(135deg,var(--cy),var(--pu))}
+    font-size:9px;font-weight:700;color:#03121a;background:var(--accent)}
   .item .nm{font-size:12.5px}
   .item .sub{font-size:10px;color:var(--dim2);margin-left:auto;font-variant-numeric:tabular-nums}
 
   /* 舞台 */
-  main{position:relative;overflow:hidden}
+  main{position:relative;overflow:hidden;background:var(--bg)}
   canvas{display:block;width:100%;height:100%}
   .hintbox{
     position:absolute;left:18px;bottom:18px;font-size:10.5px;color:var(--dim2);
@@ -94,59 +143,57 @@
   }
   .tag-corner{
     position:absolute;right:18px;top:16px;text-align:right;pointer-events:none;
-    font-size:10px;color:var(--dim2);letter-spacing:.14em;line-height:1.9;
+    font-size:10.5px;color:var(--dim2);line-height:1.9;
   }
-  .tag-corner b{display:block;font-size:11px;color:var(--cy);letter-spacing:.18em;margin-bottom:3px}
+  .tag-corner b{display:block;font-size:11px;color:var(--accent);margin-bottom:2px}
   .alarm{
     position:absolute;left:50%;top:16px;transform:translateX(-50%);
-    font-size:11px;letter-spacing:.2em;color:var(--cy);
+    font-size:11px;color:var(--accent);
     border:1px solid var(--line);border-radius:99px;padding:4px 14px;
-    background:rgba(4,10,16,.7);opacity:0;transition:opacity .3s ease;
+    background:var(--surface);opacity:0;transition:opacity .3s ease;
   }
   .alarm.on{opacity:.95}
 
   /* 右详情 */
   aside.right{
     border-left:1px solid var(--line);padding:18px 16px;overflow:auto;
-    background:linear-gradient(180deg, rgba(6,12,20,.5), transparent);
+    background:var(--surface-2);
   }
-  .dname{font-size:16px;font-weight:600;margin-top:6px}
-  .dcode{font-size:9.5px;letter-spacing:.2em;color:var(--cy);margin-top:4px}
+  .dname{font-size:16px;font-weight:600;margin-top:2px}
+  .dcode{font-size:11px;color:var(--dim2);margin-bottom:2px}
   .ddesc{font-size:11.5px;color:var(--dim);line-height:1.85;margin-top:12px}
   .dp{font-size:11px;color:var(--dim);line-height:1.92;margin:0 0 9px}
   .dsec{margin-top:18px}
-  .dsec .h{font-size:9.5px;letter-spacing:.18em;color:var(--dim2);margin-bottom:8px}
+  .dsec .h{font-size:11px;color:var(--dim2);margin-bottom:8px}
   .kv{display:flex;justify-content:space-between;align-items:baseline;
-    padding:7px 0;border-bottom:1px solid rgba(94,231,242,.08);font-size:11.5px}
+    padding:7px 0;border-bottom:1px solid var(--line);font-size:11.5px}
   .kv span{color:var(--dim);flex:none}
   .kv b{font-variant-numeric:tabular-nums;font-weight:500;font-size:12.5px}
-  .kv b.hi{color:var(--cy)}
+  .kv b.hi{color:var(--accent)}
   .kv.spec b{max-width:64%;text-align:right;word-break:break-word;
     font-size:11.5px;color:var(--txt)}
-  .bar{height:4px;border-radius:2px;background:rgba(94,231,242,.1);margin-top:10px;overflow:hidden}
-  .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--cy),var(--pu));transition:width .6s ease}
+  .bar{height:4px;border-radius:2px;background:var(--accent-soft);margin-top:10px;overflow:hidden}
+  .bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .6s ease}
 
   /* 底部 */
   footer{
     grid-column:1/-1;display:flex;align-items:center;justify-content:center;gap:9px;
     border-top:1px solid var(--line);
-    background:linear-gradient(0deg, rgba(6,12,20,.94), rgba(4,7,13,.72));
-    backdrop-filter:blur(10px);
+    background:var(--surface);
   }
   .btn{
     font-family:inherit;font-size:11.5px;color:var(--dim);cursor:pointer;
-    background:rgba(94,231,242,.04);border:1px solid var(--line);
-    border-radius:8px;padding:8px 15px;letter-spacing:.02em;
-    transition:all .18s ease;
+    background:var(--surface-2);border:1px solid var(--line);
+    border-radius:var(--r-sm);padding:8px 15px;
+    transition:background .15s ease,color .15s ease,border-color .15s ease;
   }
-  .btn:hover{color:var(--txt);border-color:var(--line2);background:rgba(94,231,242,.1)}
-  .btn.on{color:#03121a;border-color:transparent;font-weight:600;
-    background:linear-gradient(120deg,var(--cy),var(--pu));box-shadow:0 0 18px -6px var(--cy)}
-  .btn.danger{color:#ffb4a2;border-color:rgba(255,150,120,.3)}
-  .btn.danger:hover{background:rgba(255,120,90,.14);color:#ffd2c6}
+  .btn:hover{color:var(--txt);border-color:var(--line-strong);background:var(--accent-soft)}
+  .btn.on{color:#03121a;border-color:transparent;font-weight:600;background:var(--accent)}
+  .btn.danger{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 34%,transparent)}
+  .btn.danger:hover{background:color-mix(in srgb,var(--bad) 14%,transparent);color:var(--bad)}
   .sep{width:1px;height:22px;background:var(--line);margin:0 6px}
   footer a{font-size:11px;color:var(--dim2);text-decoration:none;margin-left:8px}
-  footer a:hover{color:var(--cy)}
+  footer a:hover{color:var(--accent)}
 
   /* 载入 */
   .boot{
@@ -157,12 +204,27 @@
   .boot .box{text-align:center}
   .boot .ring{
     width:44px;height:44px;border-radius:50%;margin:0 auto 16px;
-    border:2px solid rgba(94,231,242,.18);border-top-color:var(--cy);
+    border:2px solid var(--accent-soft);border-top-color:var(--accent);
     animation:spin .9s linear infinite;
   }
   @keyframes spin{to{transform:rotate(360deg)}}
-  .boot p{font-size:11.5px;color:var(--dim2);letter-spacing:.16em}
-  .boot .err{margin-top:14px;font-size:11.5px;color:#fb7185;line-height:1.7;max-width:320px}
+  .boot p{font-size:11.5px;color:var(--dim2)}
+  .boot .err{margin-top:14px;font-size:11.5px;color:var(--bad);line-height:1.7;max-width:320px}
+
+  @media (max-width:1100px){
+    #app{grid-template-columns:0 1fr 0}
+    aside.left,aside.right{display:none}
+  }
+
+  @media (prefers-reduced-motion: reduce){
+    *,*::before,*::after{
+      animation-duration:.001ms !important;
+      animation-iteration-count:1 !important;
+      transition-duration:.001ms !important;
+      scroll-behavior:auto !important;
+    }
+    .boot .ring{animation:none;border-top-color:var(--accent);opacity:.6}
+  }
 </style>
 </head>
 <body>
@@ -171,17 +233,23 @@
   <header>
     <div class="brand">
       <div class="logo">OCS</div>
-      <div><b>系统沙盘</b><span>3D / REAL-TIME</span></div>
+      <div><b>系统沙盘</b></div>
     </div>
     <div class="statusbar">
+      <div class="themes">
+        <button class="t-aurora on" data-t="aurora" title="极光"><i></i></button>
+        <button class="t-porcelain" data-t="porcelain" title="瓷白"><i></i></button>
+        <button class="t-magma" data-t="magma" title="熔岩"><i></i></button>
+        <button class="t-midnight" data-t="midnight" title="午夜青"><i></i></button>
+      </div>
       <div class="st"><span class="led" id="led-relay"></span>答题服务 8765</div>
       <div class="st"><span class="led" id="led-tiku"></span>题库 8060</div>
-      <div class="stat"><i></i><div><div class="n" id="top-total">—</div><div class="l">TODAY</div></div></div>
+      <div class="stat"><i></i><div><div class="n" id="top-total">—</div><div class="l">今日</div></div></div>
     </div>
   </header>
 
   <aside class="left">
-    <div class="pt">组件清单 / MODULES</div>
+    <div class="pt">组件清单</div>
     <div id="list"></div>
   </aside>
 
@@ -189,17 +257,16 @@
     <canvas id="cv"></canvas>
     <div class="alarm" id="alarm">点火 · 核心能量上升</div>
     <div class="tag-corner">
-      <b>RELAY SANDBOX</b>
+      <b>操作</b>
       拖拽旋转 · 滚轮缩放<br>点击模块查看参数
     </div>
     <div class="hintbox">
-      本地默认零成本 · 只保存不提交<br>数据每 3 秒同步一次<br>
-      全部几何体由代码程序化生成，不依赖任何外部模型文件
+      本地默认零成本 · 只保存不提交<br>数据每 3 秒同步一次
     </div>
   </main>
 
   <aside class="right" id="detail">
-    <div class="dcode">OVERVIEW / 6 MODULES</div>
+    <div class="dcode">6 个模块</div>
     <div class="dname">系统总览</div>
     <div class="ddesc">一套完全跑在本机的多模型答题辅助系统。题目从调用方进来，按「本地规则 → 免费题库 → 双模型 → DeepSeek 保险」依次尝试，第一处给出可信答案就停；前三级默认零成本，DeepSeek 只在都失效时兜底。</div>
     <div class="dsec">
@@ -246,6 +313,51 @@ window.onerror = function(msg, src, line, col){
   if (b) b.textContent = 'ERR: ' + msg + '  [行 ' + line + ']';
   return false;
 };
+
+/* ============ 主题：只重上色，不动场景结构 ============ */
+/* 3D 场景里 50 余处颜色是「机器本体」的固有色（灰钢、铜、玻璃），
+   它们跟主题无关；主题只换背景/雾/强调色这几处，改动面最小。 */
+const THEME_3D = {
+  aurora:    {bg:0x070a10, accent:0x5ee7f2, accent2:0xa78bfa, ground:0x3a7ba8, grid:0x1a3550},
+  porcelain: {bg:0xecece6, accent:0x0b83b8, accent2:0x7c3aed, ground:0x7d95a8, grid:0xc9cbc2},
+  magma:     {bg:0x0d0705, accent:0xff7a45, accent2:0xffd166, ground:0x8a5230, grid:0x3b251a},
+  midnight:  {bg:0x04100f, accent:0x22d3ee, accent2:0x34d399, ground:0x2c7f72, grid:0x153029}
+};
+let curTheme = 'aurora';
+
+function applyTheme3D(t, silent){
+  const p = THEME_3D[t] || THEME_3D.aurora;
+  curTheme = t;
+  document.body.dataset.theme = t;
+  document.querySelectorAll('.themes button').forEach(b=>b.classList.toggle('on', b.dataset.t===t));
+  if (!silent){ try{ localStorage.setItem('ocs-theme', t); }catch(e){} }
+  if (typeof renderer !== 'undefined' && renderer){
+    renderer.setClearColor(p.bg, 1);
+    if (scene && scene.fog) scene.fog.color.setHex(p.bg);
+  }
+  /* 只改「强调」这一族：外环光、发光件、管线、镜头、选中环、地面网格 */
+  const paint = (mat, hex) => { if (mat && mat.color) mat.color.setHex(hex); };
+  if (typeof M !== 'undefined' && M){
+    paint(M.glow, p.accent); paint(M.glowHot, p.accent2); paint(M.glowPu, p.accent2);
+    paint(M.halo, p.accent); paint(M.haloHot, p.accent2);
+    paint(M.pipe, p.accent); paint(M.edge, p.accent); paint(M.edgePu, p.accent2);
+  }
+  if (typeof selRing !== 'undefined' && selRing) paint(selRing.material, p.accent);
+  if (typeof lensMat !== 'undefined' && lensMat) paint(lensMat, p.accent);
+  if (typeof grid !== 'undefined' && grid && grid.material){
+    grid.material.color.setHex(p.ground);
+    if (grid.material.colors && grid.material.colors.length){
+      grid.material.colors[0].setHex(p.grid);
+    }
+  }
+  if (typeof GROUND_GLOW !== 'undefined' && GROUND_GLOW.length){
+    GROUND_GLOW.forEach(r=>paint(r.material, p.ground));
+  }
+  if (typeof flows !== 'undefined' && flows.length){
+    flows.forEach(f=>paint(f.pts.material, p.accent));
+  }
+}
+
 /* ============ 基础 ============ */
 const stage = document.getElementById('stage');
 const canvas = document.getElementById('cv');
@@ -850,7 +962,7 @@ function addMod(id, group, meta){
 }
 
 addMod('entry', buildEntry(), {
-  name:'入口舱', code:'ENTRY / INPUT', desc:'调用方的题目从这里进来。先判断题型，再决定走哪条取答案的路。',
+  name:'入口舱', code:'题目入口', desc:'调用方的题目从这里进来。先判断题型，再决定走哪条取答案的路。',
   detail:[
     '系统对外只有一个接口：POST 127.0.0.1:8765/。调用方把题干原文塞进 messages[0].content，题型编号放在 model 字段，返回体按 OpenAI 格式回 choices[0].message.content。',
     '进来第一件事是判题型。判断题、单选题、多选题、填空题、编程题走的路完全不同：能算的交给本地守卫，可能是原题的先查题库，都不行才走模型。这一步不花一分钱，却是最省钱的地方。',
@@ -865,7 +977,7 @@ addMod('entry', buildEntry(), {
   ]
 });
 addMod('core', buildCore(), {
-  name:'中转核心', code:'CORE / 127.0.0.1:8765', desc:'整套系统的中枢。所有判断、分派、收敛都在这里完成，只保存不提交。',
+  name:'中转核心', code:'本机 8765', desc:'整套系统的中枢。所有判断、分派、收敛都在这里完成，只保存不提交。',
   detail:[
     '整套系统只有这一处做统一决策。拿到题型和题干后，按「本地规则 → 免费题库 → 双模型 → DeepSeek 保险」的顺序依次尝试，第一处给出可信答案就停——不会把每条路都跑一遍，白白消耗额度。',
     '所有分支都在 100 秒预算内收口。超时就兜底，绝不把请求挂死：调用方有它自己的超时，我们必须比它先放弃，才算安全。',
@@ -881,7 +993,7 @@ addMod('core', buildCore(), {
   ]
 });
 addMod('guard', buildGuard(), {
-  name:'本地守卫', code:'GATE A / LOCAL RULE', desc:'算术、单位换算、代码与大学数学、英语语法这类有唯一解的题，用规则直接算，不过网络、不花钱。',
+  name:'本地守卫', code:'第一道关', desc:'算术、单位换算、代码与大学数学、英语语法这类有唯一解的题，用规则直接算，不过网络、不花钱。',
   detail:[
     '确定性题不值得问模型。加减乘除、单位换算、时钟夹角、年龄推算这类题有唯一解，用规则直接算，结果可验证，不是猜出来的。',
     '这条路径完全在本机完成：不发网络请求、不消耗任何额度，单题大约 0.01 秒。它是最便宜也最靠得住的一层，命中率越高，系统越省钱、越稳。',
@@ -901,7 +1013,7 @@ addMod('guard', buildGuard(), {
   ]
 });
 addMod('tiku', buildTiku(), {
-  name:'免费题库', code:'GATE B / TIKU', desc:'聚合多个免费源找原题，命中后还要拿各源答案交叉校验，防止选项错位。',
+  name:'免费题库', code:'第二道关', desc:'聚合多个免费源找原题，命中后还要拿各源答案交叉校验，防止选项错位。',
   detail:[
     '聚合多个免费题库源，按题干去搜原题。命中后不直接采纳，而是把各源给的答案摆在一起比对——同一道题在不同源里经常标着不同选项，只信一个源很容易错位。',
     '交叉校验通过才返回；任何一个源对不上，就当作没命中，转给模型。宁可多花一次模型额度，也不交一个可能错的答案。',
@@ -918,7 +1030,7 @@ addMod('tiku', buildTiku(), {
   ]
 });
 addMod('model', buildModel(), {
-  name:'双模型', code:'GATE C / DUAL MODEL', desc:'两个免费模型并发作答，答案一致就采纳；分歧再交言溪仲裁，还不一致就退回主力模型；都拿不准且开启了 DeepSeek 时，由它兜底。',
+  name:'双模型', code:'第三道关', desc:'两个免费模型并发作答，答案一致就采纳；分歧再交言溪仲裁，还不一致就退回主力模型；都拿不准且开启了 DeepSeek 时，由它兜底。',
   detail:[
     '两个免费模型并发作答：主力 glm-4-flashx-250414，兜底 glm-4-flash-250414。两路同时发，不排队。',
     '答案一致就直接采纳，这是最可信的信号；不一致再交言溪仲裁；仲裁也给不出结论，就退回主力模型的答案，保证一定有结果返回。',
@@ -935,7 +1047,7 @@ addMod('model', buildModel(), {
   ]
 });
 addMod('save', buildSave(), {
-  name:'只保存', code:'OUTPUT / SAVE ONLY', desc:'答案回到页面填入，由接入页面的 save 标记决定存不存。系统从不调用外部提交接口。',
+  name:'只保存', code:'只交回，不提交', desc:'答案回到页面填入，由接入页面的 save 标记决定存不存。系统从不调用外部提交接口。',
   detail:[
     '答案回到页面后填进输入框，是否落库由接入页面的 save 标记决定。整个系统的代码里，没有任何一处调用外部提交接口。',
     '这是刻意设计的边界：答题是辅助，提交是学生的决定。系统连「帮你交」这个能力都不具备，从物理上杜绝了误提交的可能。',
@@ -1188,6 +1300,9 @@ canvas.addEventListener('wheel', e=>{
 const ray = new THREE.Raycaster();
 const ndc = new THREE.Vector2();
 let selected = null;
+let selected_prev = null;
+let sweepT = 99;              // 选中流光进度（秒）
+const SWEEP_DUR = 1.2;        // 走一圈的时长
 
 function pickAt(cx, cy){
   const r = canvas.getBoundingClientRect();
@@ -1204,6 +1319,8 @@ function pickAt(cx, cy){
 
 function select(id){
   selected = id;
+  sweepT = (id && id !== selected_prev) ? 0 : 0;   // 每次选中都重新走一圈
+  selected_prev = id;
   document.querySelectorAll('.item').forEach(el=>el.classList.toggle('on', el.dataset.id === id));
   renderDetail();
   if (id && MODS[id]){
@@ -1272,7 +1389,7 @@ function specTable(rows){
 function renderDetail(){
   const box = document.getElementById('detail');
   if (!selected){
-    box.innerHTML = '<div class="dcode">OVERVIEW / 6 MODULES</div>'
+    box.innerHTML = '<div class="dcode">6 个模块</div>'
       + '<div class="dname">系统总览</div>'
       + '<div class="ddesc">一套完全跑在本机的多模型答题辅助系统。题目从调用方进来，按「本地规则 → 免费题库 → 双模型 → DeepSeek 保险」依次尝试，第一处给出可信答案就停；前三级默认零成本，DeepSeek 只在都失效时兜底。</div>'
       + sec('它怎么运转', [
@@ -1420,6 +1537,7 @@ function loop(){
   ctl.radius += (goal.radius - ctl.radius) * .085;
   ctl.target.lerp(goal.target, .085);
   applyCam();
+if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) autoRot = false;
 
   // 模块展开动画
   Object.keys(MODS).forEach(k=>{
@@ -1465,14 +1583,13 @@ function loop(){
 
   // 核心呼吸 + 点火
   const coreMod = MODS.core;
-  const pulse = 1 + Math.sin(t * 1.4) * .035 + fireT * .22;
-  coreMod.group.scale.setScalar(pulse);
-  coreLight.intensity = 1.4 + Math.sin(t*1.4)*.35 + fireT * 4.2;
+  /* 常态恒亮，只有点火时才涨 —— 不做常驻呼吸 */
+  coreMod.group.scale.setScalar(1 + fireT * .22);
+  coreLight.intensity = 1.4 + fireT * 4.2;
 
-  /* 底座冷蓝光环脉动：相位按模块错开，像各自独立供电，不是整排同步闪 */
+  /* 底座光环：恒亮标识「这个模块在场」，点火时一起增亮 */
   for (let i = 0; i < GROUND_GLOW.length; i++){
-    const ring = GROUND_GLOW[i];
-    ring.material.opacity = .24 + Math.sin(t * 1.15 + i * 1.3) * .08 + fireT * .16;
+    GROUND_GLOW[i].material.opacity = .26 + fireT * .16;
   }
   coreMod.group.children.forEach(o=>{
     if (o.userData && o.userData.spin){
@@ -1481,7 +1598,7 @@ function loop(){
       o.rotation.y += s[1] * dt * (1 + fireT * 2);
       o.rotation.z += s[2] * dt * (1 + fireT * 2);
       if (o.material && 'opacity' in o.material){
-        o.material.opacity = .58 + Math.sin(t * 2 + o.id) * .12 + fireT * .3;
+        o.material.opacity = .6 + fireT * .3;
       }
     }
   });
@@ -1507,14 +1624,16 @@ function loop(){
     f.pts.material.opacity = .75 + fireT * .25;
   });
 
-  // 选中光环
+  // 选中光环：只在被选中的那一刻走一圈（1.2s），走完熄灭 —— 不做常驻呼吸
   if (selected && MODS[selected]){
     const p = MODS[selected].group.position;
     selRing.position.copy(p);
     selRing.rotation.x = Math.PI/2;
-    selRing.rotation.z = t * .6;
-    selRing.scale.setScalar(1.35 + Math.sin(t*2)*.03);
-    selRing.material.opacity = .55;
+    sweepT = Math.min(SWEEP_DUR, sweepT + dt);
+    const q = sweepT / SWEEP_DUR;                 // 0 -> 1
+    selRing.rotation.z = q * Math.PI * 2;          // 走满一圈
+    selRing.scale.setScalar(1.34);
+    selRing.material.opacity = Math.sin(Math.PI * q) * .6;   // 起亮、收尾淡出
   } else {
     selRing.material.opacity = 0;
   }
@@ -1524,6 +1643,16 @@ function loop(){
 }
 
 /* ============ 启动 ============ */
+/* ============ 主题启动 ============ */
+(function initTheme(){
+  let t = QS.get('theme');
+  if (!t){ try{ t = localStorage.getItem('ocs-theme'); }catch(e){} }
+  applyTheme3D(THEME_3D[t] ? t : 'aurora', false);
+  document.querySelectorAll('.themes button').forEach(b=>{
+    b.addEventListener('click', ()=>applyTheme3D(b.dataset.t, false));
+  });
+})();
+
 resize();
 applyCam();
 renderDetail();

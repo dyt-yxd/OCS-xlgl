@@ -40,7 +40,6 @@ def ng_pick(opts_list, target):
 
 def ng_bits(content, opts_list):
     """板块 1：位运算与进制（位运算 / 补码 / 取反 / 移位 / 进制互转）"""
-    import math as _math
     _stemline = content.split("\n")[1] if "\n" in content else content
 
     def first_nums():
@@ -222,7 +221,6 @@ def ng_bits(content, opts_list):
 
 def ng_ds(content, opts_list):
     """板块 2：数据结构与算法（二叉树 / 图 / 队列 / 复杂度 / 哈夫曼）"""
-    import math as _math
     _stemline = content.split("\n")[1] if "\n" in content else content
     # 图/树的阶数提取：题干可能写"10 阶""n 个顶点""含 13 个结点"，三种都要认
     _GRAPH_N = r"(\d+)\s*(?:阶|个?顶点|个?结点)"

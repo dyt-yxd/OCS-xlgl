@@ -878,7 +878,7 @@ def main():
     build()
     threading.Thread(target=worker, daemon=True).start()
     srv = ThreadingHTTPServer(("127.0.0.1", PANEL_PORT), Handler)
-    print("OCS 控制台已启动： http://127.0.0.1:%d/   （三个页面右下角可互跳）" % PANEL_PORT)
+    print("OCS 控制台已启动： http://127.0.0.1:%d/   （四个页面右下角可互跳）" % PANEL_PORT)
     print("只读监控：不修改答题数据，不提供提交入口。按 Ctrl+C 停止。")
     srv.serve_forever()
 

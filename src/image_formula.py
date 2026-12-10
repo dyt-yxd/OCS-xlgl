@@ -6,7 +6,6 @@
 - 并发识别 + 结果缓存，再把 LaTeX 替换回题目，使其变成可读公式文字
 """
 import re, os, io, json, base64, urllib.request, time
-from concurrent.futures import ThreadPoolExecutor
 try:
     from PIL import Image
 except Exception:  # Pillow 没装：只是图片公式还原不可用，文字题照常，服务不能因此起不来

@@ -1936,7 +1936,7 @@ def _provider_answer(name, content, ctx=None):
 
 
 def decide(content, qtype):
-    # 核心保证：无论从哪个入口调用，都先还原超星图片公式（已还原内容无 URL，幂等）
+    # 核心保证：无论从哪个入口调用，都先还原上游图片公式（已还原内容无 URL，幂等）
     content, n_img = restore(content)
     if n_img:
         print(f"[识图] 还原公式图片 {n_img} 张")

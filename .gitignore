@@ -15,6 +15,8 @@ answer_count_*.json
 zhipu_balance.txt
 ocs_relay_config.json
 src/providers/__pycache__/
+src/wrongbook.json
+src/wrongbook.json.tmp
 usage/
 __pycache__/
 *.pyc

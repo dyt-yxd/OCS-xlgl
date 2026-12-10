@@ -7,7 +7,6 @@ OCS 大学计算引擎（本地确定性，零模型、零成本）
 计算函数在本模块内独立实现，与 hard_bank 不共用，便于交叉发现错误。
 """
 import re
-import math
 import os
 from fractions import Fraction
 from math import comb, perm

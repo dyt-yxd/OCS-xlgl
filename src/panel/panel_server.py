@@ -36,21 +36,32 @@ try:
     import answer_counter       # 累计作答持久计数器（与 relay 共用同一份文件）
 except Exception:
     answer_counter = None
+try:
+    import wrongbook            # 错题本数据（与 relay 共用同一份 wrongbook.json）
+except Exception:
+    wrongbook = None
 DEBUG_LOG = os.path.join(ROOT, "relay_debug.log")
 AUDIT_LOG = os.path.join(ROOT, "relay_audit.log")
 # 测试实例（8766）写的是另一套日志；面板要能看到测试期流水，必须一起读
 TEST_DEBUG_LOG = os.path.join(ROOT, "relay_test_debug.log")
 TEST_AUDIT_LOG = os.path.join(ROOT, "relay_test_audit.log")
-# 开发机专用的测试 / 跑批状态文件。开源版仓库里没有这些目录，
-# 用环境变量可覆盖；取不到就按“没有数据”处理，面板照常显示其余部分。
-_WORK = os.path.dirname(ROOT)
-TEST_LOG = os.environ.get("OCS_TEST_LOG", os.path.join(_WORK, "测试", "夜间压测", "edge_to_1130.log"))
-BATCH_STATE = os.environ.get("OCS_BATCH_STATE", os.path.join(_WORK, "测试", "_跑批状态.json"))
-CTRL_STATE = os.environ.get("OCS_CTRL_STATE", os.path.join(_WORK, "测试", "_主控状态.json"))
+# 下面三个是开发树里的压测产物，分发包里根本没有。
+# 以前写成绝对路径 D:\ai\OCS小管家\...，换机器、换安装路径必然指空。
+# 改成按 ROOT 的上一级推导（包里 ROOT 是「程序」、开发树是「答题系统」），
+# 文件不在时一律安全降级：read_text 返回空、卡片显示空值，不抛异常。
+BASE = os.path.dirname(ROOT)                  # 安装根 / 工程根
+TEST_ROOT = os.path.join(BASE, "测试")
+TEST_LOG = os.path.join(TEST_ROOT, "夜间压测", "edge_to_1130.log")
+BATCH_STATE = os.path.join(TEST_ROOT, "_跑批状态.json")   # 浸泡每轮覆盖写
+CTRL_STATE = os.path.join(TEST_ROOT, "_主控状态.json")    # 通宵主控每 30s 覆盖写
+
 PANEL_PORT = 8770
 RELAY_PORT = 8765
 TIKU_PORT = 8060
 REFRESH_SEC = 4
+# 面板每 4 秒刷新一次、一次要查 4 个端口，子进程不带这个标志时
+# 每查一次就在桌面闪一个黑框（用户实际遭遇过）。统一在这里关掉。
+_NO_WINDOW = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 
 TODAY = datetime.date.today().isoformat()
 
@@ -78,7 +89,7 @@ text-decoration:none;letter-spacing:.02em;transition:.18s;white-space:nowrap}
 #navx a.on{color:#04121b;background:linear-gradient(135deg,#5ee7f2,#b9a3ff);font-weight:600}
 </style>
 <div id="navx">
-<a href="/" %s>控制台</a><a href="/show" %s>展示页</a><a href="/3d" %s>3D 沙盘</a>
+<a href="/" %s>控制台</a><a href="/show" %s>展示页</a><a href="/3d" %s>3D 沙盘</a><a href="/wrongbook" %s>错题本</a>
 </div>
 """
 
@@ -148,9 +159,25 @@ def port_alive(port):
 
 
 def pid_on_port(port):
+    """谁在监听这个端口。
+
+    有 psutil 就直接查系统连接表，不拉子进程、不产生任何窗口；
+    没有 psutil 才退回 netstat，并且必须带 CREATE_NO_WINDOW，否则每次查询都会闪窗。
+    """
+    if psutil is not None:
+        try:
+            for c in psutil.net_connections(kind="tcp"):
+                la = c.laddr
+                if la and getattr(la, "port", None) == port and c.pid \
+                        and c.status == psutil.CONN_LISTEN:
+                    return int(c.pid)
+            return None
+        except Exception:
+            pass
     try:
         out = subprocess.run(["netstat", "-ano"], capture_output=True, text=True,
-                             encoding="utf-8", errors="ignore", timeout=8).stdout
+                             encoding="utf-8", errors="ignore", timeout=8,
+                             creationflags=_NO_WINDOW).stdout
         for line in out.splitlines():
             parts = line.split()
             # TCP  127.0.0.1:8765  0.0.0.0:0  LISTENING  92248
@@ -166,10 +193,16 @@ def pid_on_port(port):
 def mem_mb(pid):
     if not pid:
         return None
+    if psutil is not None:
+        try:
+            return round(psutil.Process(int(pid)).memory_info().rss / 1048576.0, 1)
+        except Exception:
+            pass
     try:
         out = subprocess.run(["tasklist", "/FI", "PID eq %d" % pid, "/FO", "CSV", "/NH"],
                              capture_output=True, text=True, encoding="utf-8",
-                             errors="ignore", timeout=8).stdout
+                             errors="ignore", timeout=8,
+                             creationflags=_NO_WINDOW).stdout
         line = out.strip().splitlines()[0] if out.strip() else ""
         cells = [c.strip('"') for c in line.split('","')]
         if len(cells) >= 5:
@@ -563,7 +596,6 @@ def build_vendors():
     }
 
 
-TEST_ROOT = os.path.join(os.path.dirname(ROOT), "测试")
 TEST_STATUS = os.path.join(TEST_ROOT, "运行状态.json")
 _ENV = {"t": 0.0, "d": None}
 def _list_test_procs():
@@ -733,7 +765,7 @@ class Handler(BaseHTTPRequestHandler):
         data = io.open(path, "rb").read()
         if nav is not None:
             # 在 </body> 前插导航；没有 body 收尾就追加到末尾
-            on = ['class="on"' if i == nav else "" for i in range(3)]
+            on = ['class="on"' if i == nav else "" for i in range(4)]
             bar = NAV_TMPL % tuple(on)
             text = data.decode("utf-8", "ignore")
             if "</body>" in text:
@@ -756,6 +788,8 @@ class Handler(BaseHTTPRequestHandler):
             self._file("show.html", "text/html; charset=utf-8", nav=1)
         elif p in ("/3d", "/3d.html"):
             self._file("show3d.html", "text/html; charset=utf-8", nav=2)
+        elif p in ("/wrongbook", "/wrongbook.html"):
+            self._file("wrongbook.html", "text/html; charset=utf-8", nav=3)
         elif p.startswith("/lib/"):
             # 允许子目录（models/*.glb），但挡掉目录穿越
             rel = p[5:]
@@ -779,8 +813,62 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             self.wfile.write(data)
+        elif p == "/api/wrongbook":
+            items = []
+            stats = {"total": 0, "due": 0, "upcoming": 0, "mastered": 0}
+            if wrongbook is not None:
+                try:
+                    book = wrongbook.WrongBook()   # 每次从文件读，保证数据新鲜
+                    items = book.all()
+                    stats = book.stats()
+                except Exception:
+                    items = []
+            data = json.dumps({"items": items, "stats": stats},
+                              ensure_ascii=False).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(data)
         else:
             self.send_error(404)
+
+    def do_POST(self):
+        """错题本动作：
+        /api/wrongbook/grade  评分（success 真/假），推进或重置间隔重复；
+        /api/wrongbook/review 直接标记已掌握（毕业）；
+        /api/wrongbook/remove 删除。"""
+        p = self.path.split("?")[0]
+        if p not in ("/api/wrongbook/grade", "/api/wrongbook/review",
+                     "/api/wrongbook/remove"):
+            self.send_error(404)
+            return
+        length = int(self.headers.get("Content-Length", 0) or 0)
+        raw = self.rfile.read(length) if length else b""
+        try:
+            payload = json.loads(raw.decode("utf-8")) if raw else {}
+        except Exception:
+            payload = {}
+        fid = payload.get("id")
+        ok = False
+        if wrongbook is not None and fid:
+            try:
+                book = wrongbook.WrongBook()
+                if p.endswith("/grade"):
+                    ok = book.review(fid, bool(payload.get("success"))) is not None
+                elif p.endswith("/review"):
+                    ok = book.mark_reviewed(fid) is not None
+                else:
+                    ok = book.remove(fid)
+            except Exception:
+                ok = False
+        data = json.dumps({"ok": ok}, ensure_ascii=False).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
 
 
 def main():

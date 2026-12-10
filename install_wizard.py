@@ -49,7 +49,8 @@ DEFAULT_PORT = 8765
 # macOS 不提供该程序，相关逻辑用「exe 是否存在」判断后自动跳过。
 TIKU_DIR = os.path.join(BASE, "题库", "tikuAdapter")
 TIKU_EXE = os.path.join(TIKU_DIR, "tikuAdapter.exe")
-TIKU_ADAPTER_URL = "http://127.0.0.1:8060"
+TIKU_PORT = 8060
+TIKU_ADAPTER_URL = "http://127.0.0.1:%d" % TIKU_PORT
 # 主服务写出的可选凭证文件（统一放包根目录，代码在「程序」子目录，其 credentials 会找上一级）
 DEEPSEEK_KEY_PATH = os.path.join(BASE, "deepseek_key.txt")
 YANXI_TOKEN_PATH = os.path.join(BASE, "yanxi_token.txt")
@@ -65,6 +66,27 @@ def find_app_dir():
 
 
 APP_DIR = find_app_dir()
+
+# 本地只读控制台：独立进程 panel_server.py，监听 8770，和 8765 主服务不是同一个端口。
+# 以前向导把「打开控制台」指向 http://127.0.0.1:8765/panel/，而 8765 没有这个路由，
+# 点开只是一段 JSON。现在统一走 8770。
+PANEL_PORT = 8770
+PANEL_URL = "http://127.0.0.1:%d/" % PANEL_PORT
+# 面板日志用 .log 结尾：repack.py 的 PURGE_IN_PACKAGE 会把它剔出分包
+PANEL_LOG = os.path.join(BASE, "控制台日志.log")
+
+
+def find_panel_dir():
+    """面板目录：包里是「程序\\panel」，开发树是「答题系统\\panel」。
+
+    统一按 APP_DIR 推导，两种布局都对，不写死任何一层。
+    """
+    if APP_DIR is None:
+        return None
+    d = os.path.join(APP_DIR, "panel")
+    if os.path.isfile(os.path.join(d, "panel_server.py")):
+        return d
+    return None
 
 # ---------------- 配色（深色科技风：青 + 紫） ----------------
 BG = "#0B1220"
@@ -118,6 +140,7 @@ class Wizard(tk.Tk):
         self.state = {"mode": "local", "key": "", "port": DEFAULT_PORT}
         self.proc = None
         self.tiku_proc = None
+        self.panel_proc = None
         self.idx = 0
         self.checks = {}
         self._lock = threading.Lock()
@@ -897,6 +920,95 @@ class Wizard(tk.Tk):
             pass
         self.tiku_proc = None
 
+    # ---------------- 网页控制台 panel_server（8770） ----------------
+    def panel_ok(self):
+        """8770 面板是否活着。返回 200 算活着；其他 HTTP 码说明服务已应答，也算活着。"""
+        try:
+            with urllib.request.urlopen(PANEL_URL, timeout=2) as r:
+                return r.status == 200
+        except urllib.error.HTTPError:
+            return True
+        except Exception:
+            return False
+
+    def panel_start(self, wait=15):
+        """起网页控制台。已在跑就直接返回 True（幂等，不重复起进程）。"""
+        if self.panel_ok():
+            return True
+        d = find_panel_dir()
+        if d is None:
+            print("[网页控制台] 找不到 panel_server.py，跳过")
+            return False
+        try:
+            log = open(PANEL_LOG, "a", encoding="utf-8", errors="replace")
+        except Exception:
+            log = subprocess.DEVNULL
+        try:
+            self.panel_proc = subprocess.Popen(
+                [sys.executable, "-u", "panel_server.py"], cwd=d,
+                stdout=log, stderr=subprocess.STDOUT,
+                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
+        except Exception as e:
+            print("[网页控制台] 启动失败:", e)
+            return False
+        for _ in range(int(wait / 0.3)):
+            time.sleep(0.3)
+            if self.panel_proc.poll() is not None:
+                return False
+            if self.panel_ok():
+                return True
+        return False
+
+    def panel_stop(self):
+        """关网页控制台：先关本进程起的那个，再按端口兜底（上次双击残留的也要关）。"""
+        p = self.panel_proc
+        if p is not None:
+            try:
+                if p.poll() is None:
+                    p.terminate()
+                    try:
+                        p.wait(timeout=5)
+                    except Exception:
+                        p.kill()
+            except Exception:
+                pass
+        self.panel_proc = None
+        self._kill_by_port(PANEL_PORT)
+
+    def _kill_by_port(self, port):
+        """按监听端口结束进程（兜底）。Windows 之外的平台只关本进程起的进程。"""
+        if os.name != "nt":
+            return
+        try:
+            out = subprocess.run(["netstat", "-ano"], capture_output=True, text=True,
+                                 encoding="utf-8", errors="ignore", timeout=8,
+                                 creationflags=subprocess.CREATE_NO_WINDOW).stdout
+        except Exception:
+            return
+        pids = set()
+        for line in out.splitlines():
+            parts = line.split()
+            if (len(parts) >= 5 and parts[3] == "LISTENING" and parts[-1].isdigit()
+                    and parts[1].endswith(":%d" % port)):
+                pids.add(int(parts[-1]))
+        for pid in pids:
+            try:
+                subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True,
+                               creationflags=subprocess.CREATE_NO_WINDOW)
+            except Exception:
+                pass
+
+    def _set_console_text(self, status=None, color=None, detail=None):
+        """控制台卡片上的文字；控件已销毁（切走页面）就什么都不做。"""
+        csw = getattr(self, "console_status", None)
+        if csw is None or not csw.winfo_exists():
+            return
+        if status is not None:
+            csw.configure(text=status, fg=color or MUTED)
+        dtl = getattr(self, "console_detail", None)
+        if detail is not None and dtl is not None and dtl.winfo_exists():
+            dtl.configure(text=detail)
+
     def begin_launch(self):
         # 启动页用 after(300) 延迟调用本方法；若用户在这 300ms 内切走，
         # launch_label 已被 _clear 销毁，继续操作会抛 TclError，直接退出。
@@ -992,14 +1104,17 @@ class Wizard(tk.Tk):
         url = "http://127.0.0.1:%d" % self.state["port"]
         tk.Label(c, text=url, bg=CARD, fg=CYAN, font=("Consolas", 18, "bold")).pack(
             anchor="w", padx=20, pady=(18, 4))
-        tk.Label(c, text="把这个地址告诉你的答题插件/前端即可。控制台是同一端口的 /panel。",
+        tk.Label(c, text="把这个地址告诉你的答题插件/前端即可。网页控制台是独立进程，"
+                         "单独占 %d 端口，按钮会自己拉起。" % PANEL_PORT,
                  bg=CARD, fg=MUTED, font=self.f["small"]).pack(anchor="w", padx=20)
+        tk.Label(c, text=PANEL_URL, bg=CARD, fg=PURPLE, font=("Consolas", 12),
+                 ).pack(anchor="w", padx=20, pady=(6, 0))
         br = tk.Frame(c, bg=CARD)
         br.pack(anchor="w", padx=20, pady=16)
-        tk.Button(br, text="打开控制台", command=lambda: webbrowser.open(url + "/panel/"),
+        tk.Button(br, text="打开控制台", command=self.console_open,
                   bg=CYAN, fg="#04121A", relief="flat", font=self.f["body"], padx=16, pady=6,
                   cursor="hand2").pack(side="left")
-        tk.Button(br, text="打开 3D 沙盘", command=lambda: webbrowser.open(url + "/panel/3d"),
+        tk.Button(br, text="打开 3D 沙盘", command=lambda: webbrowser.open(PANEL_URL + "3d"),
                   bg=CARD_HL, fg=TEXT, relief="flat", font=self.f["body"], padx=16, pady=6,
                   cursor="hand2").pack(side="left", padx=8)
         tips = self._card()
@@ -1047,15 +1162,19 @@ class Wizard(tk.Tk):
         if csw is None or not csw.winfo_exists():
             return
         ok = self.status_ok(self.state["port"])
+        pok = self.panel_ok()
+        panel_txt = ("网页控制台：运行中 %s" % PANEL_URL if pok
+                     else "网页控制台：未启动（点「打开控制台」会自动拉起）")
         if ok:
             self.console_status.configure(text="运行中 ●", fg=GREEN)
             self.console_detail.configure(
-                text="地址：http://127.0.0.1:%d    端口：%d    模式：%s"
+                text="地址：http://127.0.0.1:%d    端口：%d    模式：%s\n%s"
                      % (self.state["port"], self.state["port"],
-                        "联网增强" if self.state["mode"] == "full" else "本地模式"))
+                        "联网增强" if self.state["mode"] == "full" else "本地模式",
+                        panel_txt))
         else:
             self.console_status.configure(text="已停止 ○", fg=MUTED)
-            self.console_detail.configure(text="当前没有检测到运行中的服务。")
+            self.console_detail.configure(text="当前没有检测到运行中的服务。\n" + panel_txt)
         self.after(3000, self.refresh_console)
 
     def console_start(self):
@@ -1063,19 +1182,32 @@ class Wizard(tk.Tk):
             self.show(8)
 
     def console_autostart(self):
-        """启动入口（--console）专用：服务没在跑就自动拉起，进度写进控制台卡片。"""
+        """启动入口（--console）专用：服务没在跑就自动拉起，进度写进控制台卡片。
+
+        顺序固定：tikuAdapter（8060）→ smart_relay（8765，等 /status ok）
+        → panel_server（8770，等 HTTP 200）→ 自动打开浏览器。
+        已在跑的环节一律跳过，保证重复双击不会起第二份进程。
+        """
         csw = getattr(self, "console_status", None)
         # 离开控制台页后控件会被销毁，旧回调不再操作
         if csw is None or not csw.winfo_exists():
             return
-        if self.status_ok(self.state["port"]):
-            return  # 已在运行，refresh_console 会显示状态
         if APP_DIR is None:
             self.console_status.configure(text="无法启动", fg=RED)
             self.console_detail.configure(text="找不到程序目录（程序/src 下没有 smart_relay.py）。")
             return
-        self.console_status.configure(text="正在自动启动…", fg=CYAN)
-        self.console_detail.configure(text="正在拉起本地服务，通常 2–5 秒。")
+        relay_up = self.status_ok(self.state["port"])
+        panel_up = self.panel_ok()
+        if relay_up and panel_up:
+            # 全都在跑：只把浏览器送到控制台，不重复起任何进程
+            self._console_launch_ok(True)
+            return
+        if relay_up:
+            self.console_status.configure(text="正在启动网页控制台…", fg=CYAN)
+            self.console_detail.configure(text="主服务已在运行，正在补起 8770 网页控制台。")
+        else:
+            self.console_status.configure(text="正在自动启动…", fg=CYAN)
+            self.console_detail.configure(text="正在拉起本地服务，通常 2–5 秒。")
         env = os.environ.copy()
         env["OCS_PORT"] = str(self.state["port"])
         if self.state.get("mode") == "local":
@@ -1084,38 +1216,55 @@ class Wizard(tk.Tk):
             env["OCS_ALLOW_NO_KEY"] = "1"
 
         def work():
-            # 先拉起免费题库聚合器（仅 Windows；不支持或启动失败都不阻断主流程）
+            # 1) 免费题库聚合器（仅 Windows；不支持或启动失败都不阻断主流程）
             if self.tiku_available():
                 self._post(lambda: self.console_detail.configure(
                     text="正在启动免费题库 tikuAdapter …"))
                 self.start_tiku_adapter()
-            try:
-                self._post(lambda: self.console_detail.configure(
-                    text="正在启动 smart_relay.py …"))
-                log = open(LOG_PATH, "w", encoding="utf-8")
-                self.proc = subprocess.Popen(
-                    [sys.executable, "-u", "smart_relay.py"], cwd=APP_DIR, env=env,
-                    stdout=log, stderr=subprocess.STDOUT,
-                    creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
-            except Exception as exc:
-                # 默认参数绑定，原因同 begin_launch：except 结束后异常变量会被删除
-                self._post(lambda exc=exc: self._console_launch_fail(str(exc)))
+            # 2) 主服务：已在跑就跳过
+            relay_ok = self.status_ok(self.state["port"])
+            if not relay_ok:
+                try:
+                    self._post(lambda: self.console_detail.configure(
+                        text="正在启动 smart_relay.py …"))
+                    log = open(LOG_PATH, "w", encoding="utf-8")
+                    self.proc = subprocess.Popen(
+                        [sys.executable, "-u", "smart_relay.py"], cwd=APP_DIR, env=env,
+                        stdout=log, stderr=subprocess.STDOUT,
+                        creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
+                except Exception as exc:
+                    # 默认参数绑定，原因同 begin_launch：except 结束后异常变量会被删除
+                    self._post(lambda exc=exc: self._console_launch_fail(str(exc)))
+                    return
+                for _ in range(50):
+                    time.sleep(0.35)
+                    if self.proc.poll() is not None:
+                        self._post(lambda: self._console_launch_fail(self._log_tail()))
+                        return
+                    if self.status_ok(self.state["port"]):
+                        relay_ok = True
+                        break
+            if not relay_ok:
+                self._post(lambda: self._console_launch_fail("等待 17 秒仍未就绪\n" + self._log_tail()))
                 return
-            for _ in range(50):
-                time.sleep(0.35)
-                if self.proc.poll() is not None:
-                    self._post(lambda: self._console_launch_fail(self._log_tail()))
-                    return
-                if self.status_ok(self.state["port"]):
-                    self._post(self._console_launch_ok)
-                    return
-            self._post(lambda: self._console_launch_fail("等待 17 秒仍未就绪\n" + self._log_tail()))
+            # 3) 网页控制台：内部已判重，已在跑直接返回 True
+            self._post(lambda: self.console_detail.configure(
+                text="正在启动 8770 网页控制台 …"))
+            panel_ok = self.panel_start()
+            # 4) 成功才开浏览器（主服务或面板缺一个都没意义）
+            self._post(lambda: self._console_launch_ok(panel_ok))
 
         threading.Thread(target=work, daemon=True).start()
 
-    def _console_launch_ok(self):
+    def _console_launch_ok(self, panel_ready=True):
         self._save_state()
         self.refresh_console()
+        if panel_ready:
+            webbrowser.open(PANEL_URL)
+        else:
+            self._set_console_text("服务已起，控制台没起来", RED,
+                                   "8765 已就绪，但 8770 网页控制台没起来。"
+                                   "日志见 控制台日志.log，可点「打开控制台」重试。")
 
     def _console_launch_fail(self, msg):
         self.console_status.configure(text="启动失败", fg=RED)
@@ -1123,16 +1272,48 @@ class Wizard(tk.Tk):
             text=msg + "\n可点「启动服务」按向导流程重试，详细日志见 向导启动日志.txt。")
 
     def console_stop(self):
+        """停止顺序：/shutdown 关主服务 → 关 tikuAdapter → 关网页控制台，
+        最后按端口兜底，防止有残留进程仍占着端口。"""
         try:
             urllib.request.urlopen("http://127.0.0.1:%d/shutdown" % self.state["port"], timeout=3).read()
         except Exception:
             pass
         # 免费题库聚合器一起关掉，避免后台残留进程
         self.stop_tiku_adapter()
+        # 网页控制台是独立进程，不关会一直留在后台
+        self.panel_stop()
+        # 端口兜底：本进程没记到 PID 的残留也一并清掉。
+        # 8060 必须在这里，tikuAdapter 常被另一个控制台窗口/上次双击拉起，
+        # 只 terminate self.tiku_proc 关不掉它。
+        for port in (self.state["port"], PANEL_PORT, TIKU_PORT):
+            self._kill_by_port(port)
         self.after(800, self.refresh_console)
 
     def console_open(self):
-        webbrowser.open("http://127.0.0.1:%d/panel/" % self.state["port"])
+        """打开网页控制台：8770 没跑就先起，再打开 8770。
+
+        旧实现打开的是 http://127.0.0.1:8765/panel/ —— 8765 没有这个路由，
+        返回的是一段 JSON 状态而不是网页，必须改掉。
+        """
+        if self.panel_ok():
+            webbrowser.open(PANEL_URL)
+            return
+        self._set_console_text("正在启动网页控制台…", CYAN, "正在拉起 8770 面板，约 2–3 秒。")
+
+        def work():
+            ok = self.panel_start()
+            self._post(lambda: self._console_open_done(ok))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _console_open_done(self, ok):
+        if ok:
+            webbrowser.open(PANEL_URL)
+            self.refresh_console()
+        else:
+            self._set_console_text("网页控制台启动失败", RED,
+                                   "8770 没能起来，日志见 控制台日志.log。"
+                                   "如果包里没有「程序\\panel\\panel_server.py」，请重新解压完整压缩包。")
 
     def reconfigure(self):
         try:

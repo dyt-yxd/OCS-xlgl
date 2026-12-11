@@ -130,6 +130,12 @@
 - **hover 不用位移**：`translateY(-2px)` 一律去掉，悬停只改颜色 / 表面；`transform` 只留给进场与图形本身。
 - `linear` 只允许出现在 `show3d` 的载入旋转图标；3D 相机的 JS 缓动不属界面动效，不受此约束。
 
+3D 后处理（Bloom）：
+
+- 参数按主题走，写在 `THEME_3D[t].bloom` 里，由 `applyTheme3D()` 赋给 `bloomPass` 的三个公开属性。**不重建 composer、不 toggle `enabled`**（关了再开会丢 renderTarget）。
+- 暗色三主题 `strength .62 / radius .55 / threshold .82`；porcelain `strength .35 / radius .40 / threshold 1.35`。
+- **浅色主题的 Bloom 阈值必须 ≥1.3**：porcelain 雾底 `#e6e6df` 经 `toneMappingExposure 1.22` + ACES 后亮度约 **0.796**，而 UnrealBloomPass 的软膝盖是 `threshold×0.5`，`threshold .82` 的渐变区间是 `0.41~1.23`——雾底正好落在区间中段（smoothstep≈0.46），整块雾面吃到 46% 泛光，表现为平台发白、机器边缘晕开、网格消失。抬到 1.35 后区间 `0.675~2.025`，雾底只吃约 2%，发光件（≈1.0）仍有约 15% 光晕。改雾色/曝光后必须重算这条。
+
 ## 5. 间距与栅格
 
 - 8pt 网格，只有六档：`--s1:8` `--s2:16` `--s3:24` `--s4:32` `--s5:40` `--s6:64`。不再出现 14px / 18px / 22px 这类散值。

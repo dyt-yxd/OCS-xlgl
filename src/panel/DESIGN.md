@@ -71,6 +71,8 @@
 
 3D 材质取色（`show3d.html` 的 `THEME_3D`）：**强调色族群只有三个键 `accent` / `accent2` / `ok`**，四主题各一份（`ok` 只给存档段管路，语义是"落盘成功"，不是 UI 语义色复用）。管路一律按族群键取色——**管身与流动点同源同色（同读 `THEME_3D[curTheme][colorKey]`），禁止一处涂色一处留字面量**；新增管路只传键名，不传 hex。
 
+管路的混合模式也按主题走，写在 `THEME_3D[t].pipe` 里（`tubeBlend` / `flowBlend` 及各自 opacity、点大小）：**浅底（porcelain）用 `NormalBlending`，暗底用 `AdditiveBlending`**——加性混合只能提亮，深色管身在浅底上会被推成白色。材质构造处禁止再写死 `blending` / `opacity` / `size`，切主题时由 `applyTheme3D` 同步这些渲染状态（材质不重建）。
+
 ### 2.3 状态色规矩
 
 - 状态点必须"色点 + 文字"成对出现（`运行` / `停止`），色盲用户也能读。

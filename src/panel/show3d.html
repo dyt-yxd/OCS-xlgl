@@ -334,7 +334,10 @@ const THEME_3D = {
      所以 porcelain 的 ok 取 CSS --ok（0x3caa6a），其余三主题保持同一个绿（0x66cc90）。 */
   aurora:    {bg:0x070a10, accent:0x3ca2dd, accent2:0x7783cf, ok:0x66cc90, ground:0x3a7ba8, grid:0x1a3550,
               fog:0x070a10, fogD:0.020, gridOp:0.58,
-              bloom:{strength:0.62, radius:0.55, threshold:0.82}},
+              bloom:{strength:0.62, radius:0.55, threshold:0.82},
+              /* 管路混合模式进主题表：暗底用加性发光，材质构造处不许再写死 blending/opacity */
+              pipe:{tubeBlend:THREE.AdditiveBlending, tubeOp:.42,
+                    flowBlend:THREE.AdditiveBlending, flowOp:.95, flowSize:.2}},
   /* 浅色：雾色不能用纯白（等于背景），否则物体被雾覆盖后直接变背景；
      密度降到 0.008 ≈ 视距放大 2.5 倍（FogExp2 没有 far，密度就是那个旋钮）。
      网格退成背景纹理：浅底上 0.58 太抢眼，降到 0.30（约 −48%）。
@@ -344,13 +347,23 @@ const THEME_3D = {
      阈值抬到 1.35 后区间 0.675~2.025，雾底只吃约 2%，发光件（≈1.0）仍有约 15% 光晕。 */
   porcelain: {bg:0xecece6, accent:0x186c91, accent2:0x6d44a7, ok:0x3caa6a, ground:0x7d95a8, grid:0xc9cbc2,
               fog:0xe6e6df, fogD:0.008, gridOp:0.30,
-              bloom:{strength:0.35, radius:0.40, threshold:1.35}},
+              bloom:{strength:0.35, radius:0.40, threshold:1.35},
+              /* 浅底用 NormalBlending：加性混合只能提亮，深色 accent 叠在浅底上会被推白。
+                 取值经像素实测定稿：tubeOp .60（.50 时紫色段 S 仍差一点到 .20）；
+                 flowOp .85 / flowSize .20（初始建议 .75/.16，点太小在浅底上全是半覆盖
+                 像素、饱和度上不来，故在允许范围内上调）。 */
+              pipe:{tubeBlend:THREE.NormalBlending, tubeOp:.6,
+                    flowBlend:THREE.NormalBlending, flowOp:.85, flowSize:.2}},
   magma:     {bg:0x0d0705, accent:0xe96e3a, accent2:0xdeb554, ok:0x66cc90, ground:0x8a5230, grid:0x3b251a,
               fog:0x0d0705, fogD:0.020, gridOp:0.58,
-              bloom:{strength:0.62, radius:0.55, threshold:0.82}},
+              bloom:{strength:0.62, radius:0.55, threshold:0.82},
+              pipe:{tubeBlend:THREE.AdditiveBlending, tubeOp:.42,
+                    flowBlend:THREE.AdditiveBlending, flowOp:.95, flowSize:.2}},
   midnight:  {bg:0x04100f, accent:0x37b992, accent2:0x59b3c5, ok:0x66cc90, ground:0x2c7f72, grid:0x153029,
               fog:0x04100f, fogD:0.020, gridOp:0.58,
-              bloom:{strength:0.62, radius:0.55, threshold:0.82}}
+              bloom:{strength:0.62, radius:0.55, threshold:0.82},
+              pipe:{tubeBlend:THREE.AdditiveBlending, tubeOp:.42,
+                    flowBlend:THREE.AdditiveBlending, flowOp:.95, flowSize:.2}}
 };
 let curTheme = 'aurora';
 
@@ -387,12 +400,26 @@ function applyTheme3D(t, silent){
     GROUND_GLOW.forEach(r=>paint(r.material, p.ground));
   }
   /* 强调色族群：管路与流动点都按自己的 colorKey 取 accent / accent2 / ok。
-     管身和流动点同源同色，禁止一处涂色一处留字面量。 */
+     管身和流动点同源同色，禁止一处涂色一处留字面量。
+     混合模式/透明度/点大小也按主题表同步：材质不重建，blending 是可运行时改的渲染状态。 */
   if (typeof flows !== 'undefined' && flows.length){
-    flows.forEach(f=>paint(f.pts.material, p[f.colorKey || 'accent']));
+    flows.forEach(f=>{
+      const m = f.pts.material;
+      paint(m, p[f.colorKey || 'accent']);
+      m.blending = p.pipe.flowBlend;
+      m.opacity  = p.pipe.flowOp;
+      m.size     = p.pipe.flowSize;
+    });
   }
   if (typeof pipes !== 'undefined' && pipes.length){
-    pipes.forEach(t=>paint(t.mesh && t.mesh.material, p[t.colorKey || 'accent']));
+    pipes.forEach(t=>{
+      const m = t.mesh && t.mesh.material;
+      paint(m, p[t.colorKey || 'accent']);
+      if (m){
+        m.blending = p.pipe.tubeBlend;
+        m.opacity  = p.pipe.tubeOp;
+      }
+    });
   }
   /* 存档模块的指示碟：跟着 ok 走（建场景时即按 ok 上色，这里负责切主题重涂） */
   if (typeof OK_MATS !== 'undefined' && OK_MATS.length){
@@ -1162,11 +1189,13 @@ function buildPipe(entry, a, b){
     entry.mesh.geometry = geo;
   } else {
     /* 颜色只有一个来源：THEME_3D[curTheme][colorKey]。建完就挂在 entry 上，
-       后续换主题由 applyTheme3D 按同一个 key 重涂，不再有第二份字面量。 */
+       后续换主题由 applyTheme3D 按同一个 key 重涂，不再有第二份字面量。
+       混合模式/透明度也从主题表 pipe 取，材质构造处不写死。 */
+    const pp = THEME_3D[curTheme].pipe;
     entry.mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
       color: THEME_3D[curTheme][entry.colorKey],
-      transparent:true, opacity:.42,
-      blending:THREE.AdditiveBlending, depthWrite:false
+      transparent:true, opacity:pp.tubeOp,
+      blending:pp.tubeBlend, depthWrite:false
     }));
     scene.add(entry.mesh);
   }
@@ -1178,6 +1207,10 @@ function buildPipe(entry, a, b){
 /* 第 5 个参数是「族群键」而不是色值：'accent' / 'accent2' / 'ok'。
    实际颜色一律从 THEME_3D[curTheme] 现取，切主题时 applyTheme3D 重涂。 */
 function pipeMod(fromId, toId, offF, offT, colorKey, withFlow){
+  /* 防御：只接受三个族群键，传 hex 不再静默回落成白色材质 */
+  const COLOR_KEYS = ['accent','accent2','ok'];
+  if (!COLOR_KEYS.includes(colorKey))
+    throw new Error('pipeMod: colorKey 必须是 accent/accent2/ok，收到 ' + String(colorKey));
   const entry = {
     fromId, toId,
     offF: new THREE.Vector3(offF[0], offF[1], offF[2] || 0),
@@ -1193,9 +1226,10 @@ function pipeMod(fromId, toId, offF, offT, colorKey, withFlow){
     const pos = new Float32Array(N*3);
     const geo2 = new THREE.BufferGeometry();
     geo2.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const pp = THEME_3D[curTheme].pipe;
     const pts = new THREE.Points(geo2, new THREE.PointsMaterial({
-      color: THEME_3D[curTheme][colorKey], size:.2, transparent:true, opacity:.95,
-      blending:THREE.AdditiveBlending, depthWrite:false, sizeAttenuation:true
+      color: THEME_3D[curTheme][colorKey], size:pp.flowSize, transparent:true, opacity:pp.flowOp,
+      blending:pp.flowBlend, depthWrite:false, sizeAttenuation:true
     }));
     scene.add(pts);
     /* colorKey 跟着 flow 一起走：切主题时管身和流动点必须用同一把钥匙重涂 */
@@ -1715,7 +1749,7 @@ if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').m
       arr[i*3] = p.x; arr[i*3+1] = p.y; arr[i*3+2] = p.z;
     }
     f.pts.geometry.attributes.position.needsUpdate = true;
-    f.pts.material.opacity = .75 + fireT * .25;
+    f.pts.material.opacity = THEME_3D[curTheme].pipe.flowOp + fireT * .25;
   });
 
   // 选中光环：只在被选中的那一刻走一圈（1.2s），走完熄灭 —— 不做常驻呼吸

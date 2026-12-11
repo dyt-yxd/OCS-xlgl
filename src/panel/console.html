@@ -18,7 +18,7 @@
   body[data-theme="aurora"]{
     --raw-bg:#070a10; --raw-surface:#0f1520; --raw-surface-2:#151d29;
     --raw-line:#1e2834; --raw-line-2:#2b3746;
-    --raw-text:#edf1f7; --raw-text-dim:#8b96a8; --raw-text-faint:#5c6675;
+    --raw-text:#edf1f7; --raw-text-dim:#8b96a8; --raw-text-faint:#7e8692;
     --raw-accent:#5ee7f2; --raw-accent-2:#a78bfa;
     --raw-ok:#4ade80; --raw-bad:#fb7185; --raw-warn:#e0b341;
     --raw-d1:#5ee7f2; --raw-d2:#a78bfa; --raw-d3:#64748b; --raw-d4:#f472b6; --raw-d5:#2dd4bf;
@@ -28,7 +28,7 @@
   body[data-theme="porcelain"]{
     --raw-bg:#f4f4ef; --raw-surface:#ffffff; --raw-surface-2:#fbfbf7;
     --raw-line:#e3e3da; --raw-line-2:#cdcec2;
-    --raw-text:#14161a; --raw-text-dim:#5f6875; --raw-text-faint:#98a1ad;
+    --raw-text:#14161a; --raw-text-dim:#5f6875; --raw-text-faint:#686e77;
     --raw-accent:#0b83b8; --raw-accent-2:#7c3aed;
     --raw-ok:#15803d; --raw-bad:#c0263a; --raw-warn:#a16207;
     --raw-d1:#0b83b8; --raw-d2:#7c3aed; --raw-d3:#94a3b8; --raw-d4:#d97706; --raw-d5:#0d9488;
@@ -38,7 +38,7 @@
   body[data-theme="magma"]{
     --raw-bg:#0d0705; --raw-surface:#160d09; --raw-surface-2:#1e120c;
     --raw-line:#2a1a12; --raw-line-2:#3b251a;
-    --raw-text:#f5efea; --raw-text-dim:#a08d82; --raw-text-faint:#6b5a50;
+    --raw-text:#f5efea; --raw-text-dim:#a08d82; --raw-text-faint:#8b7d76;
     --raw-accent:#ff7a45; --raw-accent-2:#ffd166;
     --raw-ok:#4ade80; --raw-bad:#fb7185; --raw-warn:#ffd166;
     --raw-d1:#ff7a45; --raw-d2:#ffd166; --raw-d3:#8b6a5a; --raw-d4:#f43f5e; --raw-d5:#7ee787;
@@ -48,7 +48,7 @@
   body[data-theme="midnight"]{
     --raw-bg:#04100f; --raw-surface:#0a1c1a; --raw-surface-2:#0f2421;
     --raw-line:#153029; --raw-line-2:#20463a;
-    --raw-text:#e8f5f1; --raw-text-dim:#7fa39b; --raw-text-faint:#4e6f68;
+    --raw-text:#e8f5f1; --raw-text-dim:#7fa39b; --raw-text-faint:#748e88;
     --raw-accent:#22d3ee; --raw-accent-2:#34d399;
     --raw-ok:#34d399; --raw-bad:#fb7185; --raw-warn:#fbbf24;
     --raw-d1:#22d3ee; --raw-d2:#34d399; --raw-d3:#475569; --raw-d4:#a78bfa; --raw-d5:#fbbf24;
@@ -247,6 +247,8 @@
   .spd-row{display:grid;grid-template-columns:1fr 64px 64px;gap:6px;font-size:11.5px;
     padding:6px 0;color:var(--text-dim);border-top:1px solid var(--line)}
   .spd-row b{text-align:right;color:var(--text);font-weight:400;font-variant-numeric:tabular-nums}
+  .spd-empty{padding:14px 0 12px;font-size:11.5px;color:var(--text-faint);border-top:1px solid var(--line)}
+  .kpi-empty{padding:14px 0;font-size:11.5px;color:var(--text-faint)}
 
   /* ---------- 运行与日志 ---------- */
   .ops-row{display:grid;grid-template-columns:1.55fr 1fr;gap:var(--s3);align-items:start}
@@ -885,7 +887,10 @@ function render(d){
 
   const a = d.answer || {};
   rollTo(document.getElementById('k-total'), a.total || 0, 0);
-  document.getElementById('k-hour').textContent = '近一小时 ' + (a.last_hour || 0) + ' 道';
+  /* 空态：一个 0 说不出“暂时没数据”，在副标题位上补一句人话；有数据时照旧报近一小时 */
+  document.getElementById('k-hour').textContent = (a.total || 0) > 0
+    ? '近一小时 ' + (a.last_hour || 0) + ' 道'
+    : '今天暂无作答记录';
   document.getElementById('k-avg').innerHTML = (a.avg || 0).toFixed(2) + '<small>s</small>';
   document.getElementById('k-p95').textContent = 'P95 ' + (a.p95 || 0).toFixed(2) + ' s';
 
@@ -947,6 +952,17 @@ function render(d){
   if (ea) ea.innerHTML = Number(a.total_all || 0).toLocaleString('en-US') + '<small>道</small>';
   const eaf = document.getElementById('k-all-f');
   if (eaf) eaf.textContent = '持久计数 · 跨 8765 / 8766 · 只增不减';
+
+  /* 右栏三行全是占位符时收敛成一行，别铺一列破折号；有任何一个真值就照旧三行 */
+  const stack = document.querySelector('.kpi-stack');
+  if (stack){
+    const allNull = (a.avg == null) && (a.p95 == null) && (a.total_all == null)
+      && (u.yanxi_calls == null);
+    if (allNull && !stack.dataset.collapsed){
+      stack.dataset.collapsed = '1';
+      stack.innerHTML = '<div class="kpi-empty">暂无统计 · 今晚还没跑过题</div>';
+    }
+  }
 
   if (a.minute && a.minute_labels) renderBars(a.minute, a.minute_labels);
   // 环形要和扇区同口径：扇区只统计日志留存的作答，中心数不能拿“今日持久总数”，
@@ -1066,14 +1082,24 @@ function render(d){
   const sp = a.src_speed || {};
   const SNM = {guard: '本地守卫', engine: '本地引擎', tiku: '题库', model: '模型', arb: '言溪'};
   const esp = document.getElementById('spd');
-  if (esp) esp.innerHTML = Object.keys(SNM).map(function(k){
-    const v = sp[k] || {};
-    const m = (v.median == null) ? '—' : v.median.toFixed(2);
-    const p = (v.p95 == null) ? '—' : v.p95.toFixed(2);
-    return '<div class="spd-row"><span>' + SNM[k]
-      + '<span style="color:var(--dim)"> · ' + (v.n || 0) + ' 道</span></span>'
-      + '<b>' + m + '</b><b>' + p + '</b></div>';
-  }).join('');
+  if (esp){
+    /* 空态：五行“— — —”像页面报错，收敛成一行说明；有样本时布局不动 */
+    const hasSample = Object.keys(SNM).some(function(k){ return ((sp[k] || {}).n || 0) > 0; });
+    const spdH = esp.parentElement ? esp.parentElement.querySelector('.spd-h') : null;
+    if (spdH) spdH.style.display = hasSample ? '' : 'none';
+    if (!hasSample){
+      esp.innerHTML = '<div class="spd-empty">今日暂无耗时样本 · 跑过题后这里按来源拆中位与 P95</div>';
+    } else {
+      esp.innerHTML = Object.keys(SNM).map(function(k){
+        const v = sp[k] || {};
+        const m = (v.median == null) ? '—' : v.median.toFixed(2);
+        const p = (v.p95 == null) ? '—' : v.p95.toFixed(2);
+        return '<div class="spd-row"><span>' + SNM[k]
+          + '<span style="color:var(--dim)"> · ' + (v.n || 0) + ' 道</span></span>'
+          + '<b>' + m + '</b><b>' + p + '</b></div>';
+      }).join('');
+    }
+  }
 
   /* 异常统计 */
   const bad = a.bad || {};

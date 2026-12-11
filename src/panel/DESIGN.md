@@ -37,7 +37,7 @@
 | `--raw-line-2` | `#2b3746` | `#cdcec2` | `#3b251a` | `#20463a` |
 | `--raw-text` | `#edf1f7` | `#14161a` | `#f5efea` | `#e8f5f1` |
 | `--raw-text-dim` | `#8b96a8` | `#5f6875` | `#a08d82` | `#7fa39b` |
-| `--raw-text-faint` | `#5c6675` | `#98a1ad` | `#6b5a50` | `#4e6f68` |
+| `--raw-text-faint` | `#7e8692` | `#686e77` | `#8b7d76` | `#748e88` |
 | `--raw-accent` | `#5ee7f2` | `#0b83b8` | `#ff7a45` | `#22d3ee` |
 | `--raw-accent-2` | `#a78bfa` | `#7c3aed` | `#ffd166` | `#34d399` |
 | `--raw-ok` | `#4ade80` | `#15803d` | `#4ade80` | `#34d399` |

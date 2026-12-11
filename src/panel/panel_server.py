@@ -76,17 +76,24 @@ RE_ERR = re.compile(r"\[错误\] (.*?)\r?\n")
 
 CACHE = {"ready": False}
 
-# 统一导航：注入到三个主页面底部右侧，点一下就直接切页面，不用记三个网址。
+# 统一导航：注入到四个页面底部右侧，点一下就直接切页面，不用记三个网址。
 # 用独立 id 与内联样式，避免和各页面自己的 CSS 打架。
+# 皮肤跟随 body[data-theme]：四页都是浅底/深底两种底，这里只换底色与文字色，
+# 位置、尺寸、内边距、字号一个字不动（四页共享的贴底坐标）。
 NAV_TMPL = """<style>
 #navx{position:fixed;right:16px;bottom:16px;z-index:99999;display:flex;gap:4px;
-padding:5px;border-radius:99px;background:rgba(10,18,30,.78);
-border:1px solid rgba(120,200,255,.18);backdrop-filter:blur(12px);
+padding:5px;border-radius:99px;background:#0c121b;
+border:1px solid rgba(120,200,255,.20);
 box-shadow:0 10px 30px rgba(0,0,0,.5);font:500 13px/1 system-ui,"Microsoft YaHei",sans-serif}
 #navx a{display:block;padding:9px 15px;border-radius:99px;color:#9fb6c9;
 text-decoration:none;letter-spacing:.02em;transition:.18s;white-space:nowrap}
 #navx a:hover{color:#e6f6ff;background:rgba(94,231,242,.12)}
-#navx a.on{color:#04121b;background:linear-gradient(135deg,#5ee7f2,#b9a3ff);font-weight:600}
+#navx a.on{color:#04121b;background:#5ee7f2;font-weight:600}
+body[data-theme="porcelain"] #navx{background:#fff;border-color:rgba(20,50,70,.16);
+box-shadow:0 8px 24px rgba(20,40,60,.14)}
+body[data-theme="porcelain"] #navx a{color:#3f5162}
+body[data-theme="porcelain"] #navx a:hover{color:#0b2b3a;background:rgba(11,131,184,.10)}
+body[data-theme="porcelain"] #navx a.on{color:#fff;background:#0a6f9c}
 </style>
 <div id="navx">
 <a href="/" %s>控制台</a><a href="/show" %s>展示页</a><a href="/3d" %s>3D 沙盘</a><a href="/wrongbook" %s>错题本</a>

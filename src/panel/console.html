@@ -273,6 +273,9 @@
   }
   .chip:hover{border-color:var(--line-strong);color:var(--text)}
   .chip.on{background:var(--accent);color:#04121a;border-color:transparent;font-weight:600}
+  /* porcelain 的 accent 底配深字只有 4.48:1（11px 小字要求 4.5），
+     改用导航激活块同一组 #0a6f9c + 白字（5.58:1）；其余三主题本就达标，不动 */
+  body[data-theme="porcelain"] .chip.on{background:#0a6f9c;color:#fff}
   table{width:100%;border-collapse:collapse;table-layout:fixed}
   th{font-size:10.5px;color:var(--text-faint);text-align:left;font-weight:500;
     padding:6px 10px;border-bottom:1px solid var(--line)}

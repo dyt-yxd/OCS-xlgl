@@ -320,15 +320,16 @@ window.onerror = function(msg, src, line, col){
 const THEME_3D = {
   /* 暗色三主题的雾参数保持 0.020 / 雾色=背景，一个字不动 */
   aurora:    {bg:0x070a10, accent:0x5ee7f2, accent2:0xa78bfa, ground:0x3a7ba8, grid:0x1a3550,
-              fog:0x070a10, fogD:0.020},
+              fog:0x070a10, fogD:0.020, gridOp:0.58},
   /* 浅色：雾色不能用纯白（等于背景），否则物体被雾覆盖后直接变背景；
-     密度降到 0.008 ≈ 视距放大 2.5 倍（FogExp2 没有 far，密度就是那个旋钮） */
+     密度降到 0.008 ≈ 视距放大 2.5 倍（FogExp2 没有 far，密度就是那个旋钮）。
+     网格退成背景纹理：浅底上 0.58 太抢眼，降到 0.30（约 −48%）。 */
   porcelain: {bg:0xecece6, accent:0x0b83b8, accent2:0x7c3aed, ground:0x7d95a8, grid:0xc9cbc2,
-              fog:0xe6e6df, fogD:0.008},
+              fog:0xe6e6df, fogD:0.008, gridOp:0.30},
   magma:     {bg:0x0d0705, accent:0xff7a45, accent2:0xffd166, ground:0x8a5230, grid:0x3b251a,
-              fog:0x0d0705, fogD:0.020},
+              fog:0x0d0705, fogD:0.020, gridOp:0.58},
   midnight:  {bg:0x04100f, accent:0x22d3ee, accent2:0x34d399, ground:0x2c7f72, grid:0x153029,
-              fog:0x04100f, fogD:0.020}
+              fog:0x04100f, fogD:0.020, gridOp:0.58}
 };
 let curTheme = 'aurora';
 
@@ -356,6 +357,7 @@ function applyTheme3D(t, silent){
   if (typeof lensMat !== 'undefined' && lensMat) paint(lensMat, p.accent);
   if (typeof grid !== 'undefined' && grid && grid.material){
     grid.material.color.setHex(p.ground);
+    grid.material.opacity = p.gridOp;
     if (grid.material.colors && grid.material.colors.length){
       grid.material.colors[0].setHex(p.grid);
     }

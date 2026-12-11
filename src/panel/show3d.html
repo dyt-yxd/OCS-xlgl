@@ -481,9 +481,10 @@ function setupBloom(){
   bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(1, 1), b0.strength, b0.radius, b0.threshold);
   composer.addPass(bloomPass);
 }
-/* 后处理那 6 支脚本是 <script src> 顺序加载的。快速连刷时极小概率有一支没加载完
-   （实测见过 THREE.ShaderPass / THREE.UnrealBloomPass 缺失，整页就静悄悄没有 Bloom），
-   这里补装一次：带 ?r=N 绕过失败的缓存，装好再 resize 一次让 bloom 分辨率对上。 */
+/* 后处理那 6 支脚本是 <script src> 顺序加载的。快速连刷时曾极小概率有一支没加载完
+   （THREE.ShaderPass / THREE.UnrealBloomPass 缺失 → 整页静悄悄没有 Bloom）。
+   根因已在服务端修掉（panel_server.py 的监听队列 5 → 128，掉请求 0.69% → 0），
+   这段补装只是兜底：万一脚本还是没到，带 ?r=N 重取一轮，装好再 resize 让 bloom 分辨率对上。 */
 const BLOOM_LIBS = ['/lib/shaders/CopyShader.js', '/lib/shaders/LuminosityHighPassShader.js',
   '/lib/postprocessing/EffectComposer.js', '/lib/postprocessing/RenderPass.js',
   '/lib/postprocessing/ShaderPass.js', '/lib/postprocessing/UnrealBloomPass.js'];

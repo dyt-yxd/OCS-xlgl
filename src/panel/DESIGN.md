@@ -74,6 +74,12 @@
 - 状态点必须"色点 + 文字"成对出现（`运行` / `停止`），色盲用户也能读。
 - 绿色只表示"在线/正常"，红色只表示"故障/失败"，橙色只表示"进行中/待办"。不拿状态色做装饰。
 
+### 2.4 可读性与状态弱化
+
+- 小字（≤12.5px）对比度硬门槛 **4.5:1**（WCAG 1.4.3）。任何"弱化 / 置灰 / 已完成"的视觉处理都不许把它压到线下。
+- **状态弱化不许用 `opacity` 淡文字**，只能"降文字令牌一档 + 降背景 / 边框对比"。`opacity` 是对整棵子树连同它自己的底一起做的混合：文字色和背景色同时往页面底色靠，比值必然被压穿。实例：`wrongbook` 的 `.item.done` 用 `opacity:.55` 时，porcelain 标题 12.5px 掉到 **4.02**、正文 12.5px 掉到 **2.28**，两个都低于 4.5。
+- 正确姿势（`.item.done` 现行实现）：底 `--surface` → `--surface-2`，题干与 `.info b` 从 `--text` 落到 `--text-dim`（porcelain 5.44），标签色不动，hover 把底提回 `--surface`。层级靠"面 + 文字令牌"表达，不靠整体透明度。
+
 ## 3. 字体层级
 
 单一字体族，靠字号、字重、颜色拉开层级。数字一律 `font-variant-numeric: tabular-nums`，防止刷新时跳动。
@@ -128,6 +134,7 @@
 - **时长只有三档**：`--d-fast:.12s`（颜色、描边、opacity 等轻反馈）/ `--d-med:.2s`（控件、卡片、折叠）/ `--d-slow:.35s`（进场、进度、大块淡入）。
 - **禁止过渡布局属性**：不写 `transition:width/height`。进度条、竖线这类改固定轨道 + `transform:scaleX/scaleY`（必须带 `transform-origin`），只过渡 `transform`。
 - **hover 不用位移**：`translateY(-2px)` 一律去掉，悬停只改颜色 / 表面；`transform` 只留给进场与图形本身。
+- **动画终态不许写死常量**：`@keyframes` 的 `to` 里不许写死 `opacity` / `transform` 的字面值，必须读变量（如 `opacity:var(--item-end-op,1)`）。`animation-fill-mode:both` 会让最后一帧常驻，而动画来源在层叠中高于普通声明——写死 `to{opacity:1}` 会永久压住 `.item.done{opacity:.55}` 这类状态样式，表现为"状态样式压根没生效"。实例：`wrongbook` 的 `.item.done` 曾因 `itemIn` 的 `to{opacity:1}` 整条失效（2026-12-11 连修两次），现在终态是 `var(--item-end-op,1)`。
 - `linear` 只允许出现在 `show3d` 的载入旋转图标；3D 相机的 JS 缓动不属界面动效，不受此约束。
 
 3D 后处理（Bloom）：

@@ -883,13 +883,26 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
+class PanelHTTPServer(ThreadingHTTPServer):
+    """监听队列放大 + 显式 daemon 线程。
+
+    默认 request_queue_size 只有 5（socketserver 的历史值）。页面一回车要连取
+    7 支 <script src> 外加几个 /api，而且每个请求都是独立连接（HTTP/1.0，不复用），
+    快速连刷时一次性 SYN 很容易把队列顶满，内核直接回 RST —— 浏览器侧表现为
+    net::ERR_CONNECTION_REFUSED，某支后处理脚本没到，页面就静悄悄没有 Bloom
+    （实测 1/40~1/130，雾底 199.2 变 221.5）。这里放到 128，队列不再是瓶颈。
+    """
+    request_queue_size = 128
+    daemon_threads = True
+
+
 def main():
     if port_alive(PANEL_PORT):
         print("【已在运行】端口 %d 已有面板在监听。" % PANEL_PORT)
         raise SystemExit(0)
     build()
     threading.Thread(target=worker, daemon=True).start()
-    srv = ThreadingHTTPServer(("127.0.0.1", PANEL_PORT), Handler)
+    srv = PanelHTTPServer(("127.0.0.1", PANEL_PORT), Handler)
     print("OCS 控制台已启动： http://127.0.0.1:%d/   （四个页面右下角可互跳）" % PANEL_PORT)
     print("只读监控：不修改答题数据，不提供提交入口。按 Ctrl+C 停止。")
     srv.serve_forever()

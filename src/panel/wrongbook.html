@@ -116,9 +116,13 @@
     margin-bottom:10px;position:relative;overflow:hidden}
   .item.due::before{content:"";position:absolute;left:0;top:14px;bottom:14px;width:3px;
     border-radius:4px;background:var(--accent)}
-  /* 终态透明度走变量：入场动画的 to 帧读它，否则 fill:both 的 to{opacity:1} 会永久压住这里的 0.55 */
-  .item.done{opacity:.55;--item-end-op:.55}
-  .item.done:hover{opacity:.8;--item-end-op:.8}
+  /* 已掌握：不淡文字，只降「面」和文字令牌一档——底退成 surface-2，题干/标题从 --text 落到
+     --text-dim（porcelain 5.44，仍 ≥4.5），标签与正文色不动。
+     opacity 会把文字和底一起往背景混，必然把 12.5px 压穿 4.5（实测 4.02 / 2.28），已废弃。 */
+  .item.done{background:var(--surface-2);border-color:transparent}
+  .item.done pre.q,
+  .item.done .info b{color:var(--text-dim)}
+  .item.done:hover{background:var(--surface)}
   .tags{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap}
   .tag{font-size:11.5px;padding:2px 9px;border-radius:var(--r-sm);background:var(--surface-2);color:var(--text-dim)}
   .tag.reason{background:var(--accent-soft);color:var(--accent)}
@@ -142,7 +146,8 @@
   .empty{text-align:center;color:var(--text-faint);padding:70px 0;font-size:13.5px;
     background:var(--surface);border-radius:var(--r-lg)}
 
-  /* 列表项错峰进场：to 的透明度读 --item-end-op（默认 1），结束时落到 .done 的 .55，不跳变 */
+  /* 列表项错峰进场：to 的透明度读变量（当前没人改它，默认 1）。
+     硬规则：终态不许写死 opacity/transform 常量，否则 fill:both 会永久压住普通声明。 */
   @keyframes itemIn{from{opacity:0;transform:translateY(6px)}to{opacity:var(--item-end-op,1);transform:none}}
   .item{animation:itemIn var(--d-slow) var(--ease) both}
 

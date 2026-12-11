@@ -18,33 +18,33 @@
     --raw-bg:#070a10; --raw-surface:#0f1520; --raw-surface-2:#151d29;
     --raw-line:#1e2834; --raw-line-2:#2b3746;
     --raw-text:#edf1f7; --raw-text-dim:#8b96a8; --raw-text-faint:#7e8692;
-    --raw-accent:#5ee7f2; --raw-accent-2:#a78bfa;
-    --raw-ok:#4ade80; --raw-bad:#fb7185;
-    --raw-light:rgba(94,231,242,.10); --raw-shadow-lg:0 24px 60px rgba(0,0,0,.55);
+    --raw-accent:#3ca2dd; --raw-accent-2:#7783cf;
+    --raw-ok:#66cc90; --raw-bad:#cc6677;
+    --raw-light:rgba(60,162,221,.10); --raw-shadow-lg:0 24px 60px rgba(0,0,0,.55);
   }
   body[data-theme="porcelain"]{
     --raw-bg:#f4f4ef; --raw-surface:#ffffff; --raw-surface-2:#fbfbf7;
     --raw-line:#e3e3da; --raw-line-2:#cdcec2;
     --raw-text:#14161a; --raw-text-dim:#5f6875; --raw-text-faint:#686e77;
-    --raw-accent:#0b83b8; --raw-accent-2:#7c3aed;
-    --raw-ok:#15803d; --raw-bad:#c0263a;
-    --raw-light:rgba(11,131,184,.07); --raw-shadow-lg:0 20px 50px rgba(18,22,30,.14);
+    --raw-accent:#186c91; --raw-accent-2:#6d44a7;
+    --raw-ok:#3caa6a; --raw-bad:#aa3c45;
+    --raw-light:rgba(24,108,145,.07); --raw-shadow-lg:0 20px 50px rgba(18,22,30,.14);
   }
   body[data-theme="magma"]{
     --raw-bg:#0d0705; --raw-surface:#160d09; --raw-surface-2:#1e120c;
     --raw-line:#2a1a12; --raw-line-2:#3b251a;
     --raw-text:#f5efea; --raw-text-dim:#a08d82; --raw-text-faint:#8b7d76;
-    --raw-accent:#ff7a45; --raw-accent-2:#ffd166;
-    --raw-ok:#4ade80; --raw-bad:#fb7185;
-    --raw-light:rgba(255,122,69,.10); --raw-shadow-lg:0 24px 60px rgba(0,0,0,.6);
+    --raw-accent:#e96e3a; --raw-accent-2:#deb554;
+    --raw-ok:#66cc90; --raw-bad:#cc6677;
+    --raw-light:rgba(233,110,58,.10); --raw-shadow-lg:0 24px 60px rgba(0,0,0,.6);
   }
   body[data-theme="midnight"]{
     --raw-bg:#04100f; --raw-surface:#0a1c1a; --raw-surface-2:#0f2421;
     --raw-line:#153029; --raw-line-2:#20463a;
     --raw-text:#e8f5f1; --raw-text-dim:#7fa39b; --raw-text-faint:#748e88;
-    --raw-accent:#22d3ee; --raw-accent-2:#34d399;
-    --raw-ok:#34d399; --raw-bad:#fb7185;
-    --raw-light:rgba(34,211,238,.09); --raw-shadow-lg:0 24px 60px rgba(0,0,0,.6);
+    --raw-accent:#37b992; --raw-accent-2:#59b3c5;
+    --raw-ok:#66cc90; --raw-bad:#cc6677;
+    --raw-light:rgba(55,185,146,.09); --raw-shadow-lg:0 24px 60px rgba(0,0,0,.6);
   }
 
   /* ---------- 2. 语义层（挂 body，否则拿不到原始色） ---------- */
@@ -61,6 +61,8 @@
     --accent-2:var(--raw-accent-2);
     --accent-soft:color-mix(in srgb,var(--raw-accent) 14%,transparent);
     --ok:var(--raw-ok); --bad:var(--raw-bad);
+    --ok-ink:color-mix(in srgb,var(--ok) 72%,var(--text));
+    --bad-ink:color-mix(in srgb,var(--bad) 72%,var(--text));
   }
 
   /* ---------- 3. 层级 / 尺度层 ---------- */
@@ -93,6 +95,7 @@
   .brand{display:flex;align-items:center;gap:12px}
   .logo{width:34px;height:34px;border-radius:var(--r-sm);flex:none;background:var(--accent);
     display:grid;place-items:center;font-size:12px;font-weight:700;color:#04121a;letter-spacing:.04em}
+  body[data-theme="porcelain"] .logo{color:#fff}
   .brand b{font-size:15px;font-weight:600}
   .themes{display:flex;gap:6px}
   .themes button{width:22px;height:22px;border-radius:50%;cursor:pointer;border:2px solid transparent;
@@ -100,10 +103,10 @@
   .themes button:hover{transform:translateY(-2px)}
   .themes button.on{border-color:var(--text)}
   .themes button i{display:block;width:100%;height:100%;border-radius:50%}
-  .t-aurora i{background:linear-gradient(135deg,#5ee7f2,#a78bfa)}
-  .t-porcelain i{background:linear-gradient(135deg,#fff,#0b83b8);border:1px solid #d5d5cd}
-  .t-magma i{background:linear-gradient(135deg,#ff7a45,#ffd166)}
-  .t-midnight i{background:linear-gradient(135deg,#22d3ee,#34d399)}
+  .t-aurora i{background:linear-gradient(135deg,#3ca2dd,#7783cf)}
+  .t-porcelain i{background:linear-gradient(135deg,#fff,#186c91);border:1px solid #d5d5cd}
+  .t-magma i{background:linear-gradient(135deg,#e96e3a,#deb554)}
+  .t-midnight i{background:linear-gradient(135deg,#37b992,#59b3c5)}
 
   .hero{padding:var(--s6) 0 var(--s5)}
   h1{font-size:56px;font-weight:300;letter-spacing:-.025em;line-height:1.1}

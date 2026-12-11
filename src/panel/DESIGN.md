@@ -13,7 +13,7 @@
 
 - 四套主题全部保留：`aurora`（极光，深色默认）、`porcelain`（瓷白，浅色）、`magma`（熔岩）、`midnight`（午夜青）。
 - 背景是**单一平色** + 最多一处不超过 12% 不透明度的方向光（`radial-gradient(900px 360px at 18% 0%, var(--raw-light), transparent 70%)`）。工作区必须干净。
-- 青紫（`#5ee7f2` / `#a78bfa`）只作为强调色出现：主按钮、当前选中态、数据系列第一条。**不做大面积渐变场、不做极光光球。**
+- 强调色只有一个：每个主题一个 `accent`（`aurora` `#3ca2dd` / `porcelain` `#186c91` / `magma` `#e96e3a` / `midnight` `#37b992`）。**不做大面积渐变场、不做极光光球，壳上不出现第二个强调色。**
 - 不用装饰性纹理、不用暗角、不用扫描线。3D 页的 canvas 上不叠任何 CSS 滤镜或 `backdrop-filter`（每帧两次全屏合成，集显会掉到 30 帧以下）。
 - 字体一律系统栈：`"Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif`。不引外部字体、不引 CDN，包要能断网用。
 - `porcelain` 不加暖纸感、不换衬线字。浅色就保持中性偏冷的米白（`#f4f4ef`）+ 系统无衬线。
@@ -38,13 +38,16 @@
 | `--raw-text` | `#edf1f7` | `#14161a` | `#f5efea` | `#e8f5f1` |
 | `--raw-text-dim` | `#8b96a8` | `#5f6875` | `#a08d82` | `#7fa39b` |
 | `--raw-text-faint` | `#7e8692` | `#686e77` | `#8b7d76` | `#748e88` |
-| `--raw-accent` | `#5ee7f2` | `#0b83b8` | `#ff7a45` | `#22d3ee` |
-| `--raw-accent-2` | `#a78bfa` | `#7c3aed` | `#ffd166` | `#34d399` |
-| `--raw-ok` | `#4ade80` | `#15803d` | `#4ade80` | `#34d399` |
-| `--raw-bad` | `#fb7185` | `#c0263a` | `#fb7185` | `#fb7185` |
-| `--raw-light` | `rgba(94,231,242,.10)` | `rgba(11,131,184,.07)` | `rgba(255,122,69,.10)` | `rgba(34,211,238,.09)` |
+| `--raw-accent` | `#3ca2dd` | `#186c91` | `#e96e3a` | `#37b992` |
+| `--raw-accent-2` | `#7783cf` | `#6d44a7` | `#deb554` | `#59b3c5` |
+| `--raw-ok` | `#66cc90` | `#3caa6a` | `#66cc90` | `#66cc90` |
+| `--raw-bad` | `#cc6677` | `#aa3c45` | `#cc6677` | `#cc6677` |
+| `--raw-warn` | `#ccaa66` | `#aa813c` | `#ccaa66` | `#ccaa66` |
+| `--raw-light` | `rgba(60,162,221,.10)` | `rgba(24,108,145,.07)` | `rgba(233,110,58,.10)` | `rgba(55,185,146,.09)` |
 
-数据系列（柱状图/环形图/流程色）`--raw-d1`–`--raw-d5`：aurora `#5ee7f2 #a78bfa #64748b #f472b6 #2dd4bf`；porcelain `#0b83b8 #7c3aed #94a3b8 #d97706 #0d9488`；magma `#ff7a45 #ffd166 #8b6a5a #f43f5e #7ee787`；midnight `#22d3ee #34d399 #475569 #a78bfa #fbbf24`。
+数据系列（柱状图/环形图/流程色）`--raw-d1`–`--raw-d5`，暗色三主题共用一套、porcelain 一套浅色：
+暗色 `#66a2cc #9066cc #cc6699 #cc8b66 #66cc9c`；porcelain `#3c7caa #6a3caa #aa3c73 #aa643c #3caa76`。
+**`d1` 不再等于 `accent`**：需要高亮/选中的系列显式用 `--accent`，不许借 `d1` 顶。图表色板只回答"这是第几条系列"，不承担强调。
 
 ### 2.2 语义层（页面只许用这一层）
 
@@ -58,10 +61,11 @@
 | `--line` | `--raw-line` | 分隔线、1px 描边 |
 | `--line-strong` | `--raw-line-2` | 强分隔、可点元素描边 |
 | `--text` / `--text-dim` / `--text-faint` | 三级文字 | 主文 / 说明 / 辅助 |
-| `--accent` | `--raw-accent` | 主按钮、选中态、首要 KPI、系列第一条 |
-| `--accent-2` | `--raw-accent-2` | 次要强调、系列第二条 |
+| `--accent` | `--raw-accent` | 主按钮、选中态、首要 KPI。**壳上唯一的强调色** |
+| `--accent-2` | `--raw-accent-2` | **只用于图表系列第二条**。禁止出现在按钮、导航、标签、徽标等 UI 壳上 |
 | `--accent-soft` | `color-mix(in srgb, var(--accent) 14%, transparent)` | 选中底、hover 底 |
-| `--ok` / `--bad` | 语义绿 / 红 | 运行/停止、成功/失败。**必须配文字**，不能只用颜色 |
+| `--ok` / `--bad` / `--warn` | 语义绿 / 红 / 黄 | 状态点、色块、浅底徽章。语义色只承载含义，不做装饰 |
+| `--ok-ink` / `--bad-ink` / `--warn-ink` | `color-mix(in srgb, var(--ok) 72%, var(--text))` | **语义色当文字时用这一层**：浅色主题自动压深、暗色主题自动提亮，四主题都过 4.5:1 |
 
 兼容别名（`--panel` `--stroke` `--txt` `--dim` `--a1` `--c1`…`--c5`、3D 页的 `--cy` `--pu` `--txt` `--dim` `--dim2` `--line2`）只用于让历史规则不断色，新代码不许再用。
 
@@ -99,7 +103,7 @@
 | 次级按钮 `.btn` | 透明底 + `1px --line-strong` | 底 `--surface-2`，字转 `--text` | 底 `--accent-soft`，字 `--accent` | 同上 |
 | 可点行 `.row` | 无底 | `background:var(--surface-2)` + `translateY(-2px)`，150ms | 左侧 3px `--accent` 竖条 | — |
 | 卡片 / 区块 | 底 `--surface`，圆角 `--r-lg`，无描边 | 无（非交互不加） | 选中时 `--e1` | 内容位显示 `—`，不显示 0 冒充数据 |
-| 分段控件 `.chip` | `--surface-2`，字 `--text-dim` | 字转 `--text` | `--accent` 底 + 深色字 | — |
+| 分段控件 `.chip` | `--surface-2`，字 `--text-dim` | 字转 `--text` | `--accent` 底 + 深色字（`porcelain` 用白字） | — |
 | 弹层 `.sheet` | `0.95 → 1`，240ms `cubic-bezier(.2,.8,.2,1)` | — | — | `Esc` 关闭，点遮罩关闭 |
 | 状态点 `.dot` | 8px 圆 + 文字 | — | — | — |
 | 输入框 | 底 `--surface-2`，无描边 | 描边 `--line-strong` | `:focus-visible` 外环 `0 0 0 2px var(--accent-soft)` | — |
@@ -198,13 +202,13 @@
 
 | 文件 | 字节 | border | box-shadow | linear-gradient | radial-gradient | backdrop-filter | @keyframes | reduced-motion |
 |---|---|---|---|---|---|---|---|---|
-| console.html | 59,154 | 5 | 3 | 4 | 1 | 0 | 2 | 1 |
-| show.html | 25,477 | 2 | 1 | 4 | 1 | 0 | 0 | 1 |
-| show3d.html | 76,421 | 6 | 0 | 4 | 0 | 0 | 1 | 2 |
-| wrongbook.html | 14,500 | 3 | 0 | 4 | 0 | 0 | 1 | 1 |
+| console.html | 61,540 | 5 | 3 | 4 | 1 | 0 | 2 | 1 |
+| show.html | 25,646 | 2 | 1 | 4 | 1 | 0 | 0 | 1 |
+| show3d.html | 77,688 | 6 | 0 | 4 | 0 | 0 | 1 | 2 |
+| wrongbook.html | 14,644 | 3 | 0 | 4 | 0 | 0 | 1 | 1 |
 
 `border-radius` 计数 54 处，但全部走 `--r-sm` / `--r` / `--r-lg` / `--r-pill` 四档令牌，散值 0。
 `class="card"` 由 19 降到 0（`console`），改为 4 个 `.zone` 功能区。
 外链 0，emoji 0，`backdrop-filter` 0。
 
-已知待收敛项：字号仍存在 18 档散值（目标 7 档），另行处理。
+已知待收敛项：字号仍存在 18 档散值（目标 7 档），另行处理；porcelain 的 `d5`（`#3caa76`）对白卡只有 2.94:1，作为 5px 细条/环形弧这类"图形"低于 WCAG 1.4.11 的 3:1，色板是既定值，暂记为待办。

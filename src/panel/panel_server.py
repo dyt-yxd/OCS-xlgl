@@ -87,13 +87,17 @@ border:1px solid rgba(120,200,255,.20);
 box-shadow:0 10px 30px rgba(0,0,0,.5);font:500 13px/1 system-ui,"Microsoft YaHei",sans-serif}
 #navx a{display:block;padding:9px 15px;border-radius:99px;color:#9fb6c9;
 text-decoration:none;letter-spacing:.02em;transition:.18s;white-space:nowrap}
-#navx a:hover{color:#e6f6ff;background:rgba(94,231,242,.12)}
-#navx a.on{color:#04121b;background:#5ee7f2;font-weight:600}
+#navx a:hover{color:#e6f6ff;background:rgba(60,162,221,.12)}
+#navx a.on{color:#04121b;background:#3ca2dd;font-weight:600}
+body[data-theme="magma"] #navx a:hover{background:rgba(233,110,58,.12)}
+body[data-theme="magma"] #navx a.on{background:#e96e3a}
+body[data-theme="midnight"] #navx a:hover{background:rgba(55,185,146,.12)}
+body[data-theme="midnight"] #navx a.on{background:#37b992}
 body[data-theme="porcelain"] #navx{background:#fff;border-color:rgba(20,50,70,.16);
 box-shadow:0 8px 24px rgba(20,40,60,.14)}
 body[data-theme="porcelain"] #navx a{color:#3f5162}
-body[data-theme="porcelain"] #navx a:hover{color:#0b2b3a;background:rgba(11,131,184,.10)}
-body[data-theme="porcelain"] #navx a.on{color:#fff;background:#0a6f9c}
+body[data-theme="porcelain"] #navx a:hover{color:#0b2b3a;background:rgba(24,108,145,.10)}
+body[data-theme="porcelain"] #navx a.on{color:#fff;background:#186c91}
 </style>
 <div id="navx">
 <a href="/" %s>控制台</a><a href="/show" %s>展示页</a><a href="/3d" %s>3D 沙盘</a><a href="/wrongbook" %s>错题本</a>

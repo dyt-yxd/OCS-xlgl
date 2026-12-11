@@ -19,40 +19,40 @@
     --raw-bg:#070a10; --raw-surface:#0f1520; --raw-surface-2:#151d29;
     --raw-line:#1e2834; --raw-line-2:#2b3746;
     --raw-text:#edf1f7; --raw-text-dim:#8b96a8; --raw-text-faint:#7e8692;
-    --raw-accent:#5ee7f2; --raw-accent-2:#a78bfa;
-    --raw-ok:#4ade80; --raw-bad:#fb7185; --raw-warn:#e0b341;
-    --raw-d1:#5ee7f2; --raw-d2:#a78bfa; --raw-d3:#64748b; --raw-d4:#f472b6; --raw-d5:#2dd4bf;
-    --raw-light:rgba(94,231,242,.10); --raw-shadow:0 1px 2px rgba(0,0,0,.28);
+    --raw-accent:#3ca2dd; --raw-accent-2:#7783cf;
+    --raw-ok:#66cc90; --raw-bad:#cc6677; --raw-warn:#ccaa66;
+    --raw-d1:#66a2cc; --raw-d2:#9066cc; --raw-d3:#cc6699; --raw-d4:#cc8b66; --raw-d5:#66cc9c;
+    --raw-light:rgba(60,162,221,.10); --raw-shadow:0 1px 2px rgba(0,0,0,.28);
     --raw-shadow-lg:0 24px 60px rgba(0,0,0,.55);
   }
   body[data-theme="porcelain"]{
     --raw-bg:#f4f4ef; --raw-surface:#ffffff; --raw-surface-2:#fbfbf7;
     --raw-line:#e3e3da; --raw-line-2:#cdcec2;
     --raw-text:#14161a; --raw-text-dim:#5f6875; --raw-text-faint:#686e77;
-    --raw-accent:#0b83b8; --raw-accent-2:#7c3aed;
-    --raw-ok:#15803d; --raw-bad:#c0263a; --raw-warn:#a16207;
-    --raw-d1:#0b83b8; --raw-d2:#7c3aed; --raw-d3:#94a3b8; --raw-d4:#d97706; --raw-d5:#0d9488;
-    --raw-light:rgba(11,131,184,.07); --raw-shadow:0 1px 2px rgba(18,22,30,.06);
+    --raw-accent:#186c91; --raw-accent-2:#6d44a7;
+    --raw-ok:#3caa6a; --raw-bad:#aa3c45; --raw-warn:#aa813c;
+    --raw-d1:#3c7caa; --raw-d2:#6a3caa; --raw-d3:#aa3c73; --raw-d4:#aa643c; --raw-d5:#3caa76;
+    --raw-light:rgba(24,108,145,.07); --raw-shadow:0 1px 2px rgba(18,22,30,.06);
     --raw-shadow-lg:0 20px 50px rgba(18,22,30,.14);
   }
   body[data-theme="magma"]{
     --raw-bg:#0d0705; --raw-surface:#160d09; --raw-surface-2:#1e120c;
     --raw-line:#2a1a12; --raw-line-2:#3b251a;
     --raw-text:#f5efea; --raw-text-dim:#a08d82; --raw-text-faint:#8b7d76;
-    --raw-accent:#ff7a45; --raw-accent-2:#ffd166;
-    --raw-ok:#4ade80; --raw-bad:#fb7185; --raw-warn:#ffd166;
-    --raw-d1:#ff7a45; --raw-d2:#ffd166; --raw-d3:#8b6a5a; --raw-d4:#f43f5e; --raw-d5:#7ee787;
-    --raw-light:rgba(255,122,69,.10); --raw-shadow:0 1px 2px rgba(0,0,0,.34);
+    --raw-accent:#e96e3a; --raw-accent-2:#deb554;
+    --raw-ok:#66cc90; --raw-bad:#cc6677; --raw-warn:#ccaa66;
+    --raw-d1:#66a2cc; --raw-d2:#9066cc; --raw-d3:#cc6699; --raw-d4:#cc8b66; --raw-d5:#66cc9c;
+    --raw-light:rgba(233,110,58,.10); --raw-shadow:0 1px 2px rgba(0,0,0,.34);
     --raw-shadow-lg:0 24px 60px rgba(0,0,0,.6);
   }
   body[data-theme="midnight"]{
     --raw-bg:#04100f; --raw-surface:#0a1c1a; --raw-surface-2:#0f2421;
     --raw-line:#153029; --raw-line-2:#20463a;
     --raw-text:#e8f5f1; --raw-text-dim:#7fa39b; --raw-text-faint:#748e88;
-    --raw-accent:#22d3ee; --raw-accent-2:#34d399;
-    --raw-ok:#34d399; --raw-bad:#fb7185; --raw-warn:#fbbf24;
-    --raw-d1:#22d3ee; --raw-d2:#34d399; --raw-d3:#475569; --raw-d4:#a78bfa; --raw-d5:#fbbf24;
-    --raw-light:rgba(34,211,238,.09); --raw-shadow:0 1px 2px rgba(0,0,0,.34);
+    --raw-accent:#37b992; --raw-accent-2:#59b3c5;
+    --raw-ok:#66cc90; --raw-bad:#cc6677; --raw-warn:#ccaa66;
+    --raw-d1:#66a2cc; --raw-d2:#9066cc; --raw-d3:#cc6699; --raw-d4:#cc8b66; --raw-d5:#66cc9c;
+    --raw-light:rgba(55,185,146,.09); --raw-shadow:0 1px 2px rgba(0,0,0,.34);
     --raw-shadow-lg:0 24px 60px rgba(0,0,0,.6);
   }
 
@@ -72,6 +72,10 @@
     --accent-2:var(--raw-accent-2);
     --accent-soft:color-mix(in srgb,var(--raw-accent) 14%,transparent);
     --ok:var(--raw-ok); --bad:var(--raw-bad); --warn:var(--raw-warn);
+    /* 语义色当文字用时按 72% 混主文字色：浅色主题会压深，暗色主题会提亮，两者都过 4.5 */
+    --ok-ink:color-mix(in srgb,var(--ok) 72%,var(--text));
+    --bad-ink:color-mix(in srgb,var(--bad) 72%,var(--text));
+    --warn-ink:color-mix(in srgb,var(--warn) 72%,var(--text));
     --d1:var(--raw-d1); --d2:var(--raw-d2); --d3:var(--raw-d3); --d4:var(--raw-d4); --d5:var(--raw-d5);
     /* 兼容别名：遗留规则继续可用，改色仍只需动原始层 */
     --panel:var(--surface); --panel-2:var(--surface-2);
@@ -119,6 +123,7 @@
     display:grid;place-items:center;
     font-size:12px;font-weight:700;letter-spacing:.04em;color:#04121a;
   }
+  body[data-theme="porcelain"] .logo{color:#fff}  /* 新 accent 配深字只有 3.25，白字 5.85 */
   h1{font-size:19px;font-weight:600;letter-spacing:-.01em}
   h1 span{font-weight:400;font-size:12.5px;color:var(--text-dim);margin-left:var(--s1)}
   .right{display:flex;align-items:center;gap:var(--s3)}
@@ -132,10 +137,10 @@
   .themes button.on{border-color:var(--text)}
   .themes button i{display:block;width:100%;height:100%;border-radius:50%}
   /* 主题色片本身就是四个主题的预览，是这里唯一需要渐变的地方 */
-  .t-aurora i{background:linear-gradient(135deg,#5ee7f2,#a78bfa)}
-  .t-porcelain i{background:linear-gradient(135deg,#ffffff,#0b83b8);border:1px solid #d5d5cd}
-  .t-magma i{background:linear-gradient(135deg,#ff7a45,#ffd166)}
-  .t-midnight i{background:linear-gradient(135deg,#22d3ee,#34d399)}
+  .t-aurora i{background:linear-gradient(135deg,#3ca2dd,#7783cf)}
+  .t-porcelain i{background:linear-gradient(135deg,#ffffff,#186c91);border:1px solid #d5d5cd}
+  .t-magma i{background:linear-gradient(135deg,#e96e3a,#deb554)}
+  .t-midnight i{background:linear-gradient(135deg,#37b992,#59b3c5)}
   .clock{text-align:right;line-height:1.35}
   .clock b{font-size:17px;font-weight:500;font-variant-numeric:tabular-nums}
   .clock small{display:block;font-size:10.5px;color:var(--text-faint)}
@@ -273,9 +278,9 @@
   }
   .chip:hover{border-color:var(--line-strong);color:var(--text)}
   .chip.on{background:var(--accent);color:#04121a;border-color:transparent;font-weight:600}
-  /* porcelain 的 accent 底配深字只有 4.48:1（11px 小字要求 4.5），
-     改用导航激活块同一组 #0a6f9c + 白字（5.58:1）；其余三主题本就达标，不动 */
-  body[data-theme="porcelain"] .chip.on{background:#0a6f9c;color:#fff}
+  /* porcelain 的 accent 底配深字只有 3.25:1（11px 小字要求 4.5），
+     改用白字 + 与 navx 激活块同一个值 #186c91（5.85:1）；其余三主题深字本就达标，不动 */
+  body[data-theme="porcelain"] .chip.on{background:#186c91;color:#fff}
   table{width:100%;border-collapse:collapse;table-layout:fixed}
   th{font-size:10.5px;color:var(--text-faint);text-align:left;font-weight:500;
     padding:6px 10px;border-bottom:1px solid var(--line)}
@@ -288,11 +293,12 @@
   .qq{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;width:100%}
   .aa{color:var(--accent);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .src{font-size:10px;padding:2px 7px;border-radius:5px;white-space:nowrap;background:var(--surface-2);color:var(--text-dim)}
-  .src.g{color:var(--d1)}
-  .src.e{color:var(--d5)}
-  .src.t{color:var(--d2)}
+  /* 10px 小字：色板色按 72% 混主文字色，保留系列识别度又能读（浅色主题压深、暗色提亮） */
+  .src.g{color:color-mix(in srgb,var(--d1) 72%,var(--text))}
+  .src.e{color:color-mix(in srgb,var(--d5) 72%,var(--text))}
+  .src.t{color:color-mix(in srgb,var(--d2) 72%,var(--text))}
   .src.m{color:var(--text-dim)}
-  .src.y{color:var(--d4)}
+  .src.y{color:color-mix(in srgb,var(--d4) 72%,var(--text))}
   .du{color:var(--text-faint);text-align:right;font-variant-numeric:tabular-nums;width:52px}
   .nohit{padding:26px;text-align:center;color:var(--text-faint);font-size:12px}
 
@@ -318,7 +324,7 @@
   .aud .h:first-child{text-align:left}
   .aud .k{color:var(--text-faint);padding:5px 0;border-bottom:1px solid var(--line)}
   .aud .n{text-align:right;color:var(--text);padding:5px 0;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
-  .aud .n.ok{color:var(--ok)}
+  .aud .n.ok{color:var(--ok-ink)}
   .qtrow{display:grid;grid-template-columns:42px 1fr 34px;gap:8px;align-items:center;font-size:11px;margin-top:8px}
   .qtrow i{height:5px;background:var(--surface-2);border-radius:3px;overflow:hidden;display:block}
   .qtrow em{display:block;height:100%;background:var(--d1);border-radius:3px}
@@ -329,7 +335,7 @@
   .aul span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .aul i{grid-column:2;color:var(--text-dim);font-style:normal;font-size:10.5px;
          overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .aul.bad i{color:var(--bad)}
+  .aul.bad i{color:var(--bad-ink)}
 
   footer{margin-top:var(--s4);display:flex;justify-content:space-between;
     font-size:11px;color:var(--text-faint);padding-top:var(--s2);border-top:1px solid var(--line)}
@@ -995,7 +1001,7 @@ function render(d){
   const bxRate = document.getElementById('b-rate');
   if (bxRate){
     bxRate.textContent = bt.rate == null ? '—' : bt.rate.toFixed(2) + '%';
-    bxRate.style.color = (bt.rate != null && bt.rate < 95) ? 'var(--warn, #e0b341)' : '';
+    bxRate.style.color = (bt.rate != null && bt.rate < 95) ? 'var(--warn-ink, #ccaa66)' : '';
   }
   const bxTime = document.getElementById('b-time');
   if (bxTime){
@@ -1026,7 +1032,7 @@ function render(d){
     svc.innerHTML = env.up
       ? '在线 · PID ' + env.pid + ' · 内存 ' + (env.mem == null ? '—' : env.mem) + ' MB'
       : '未启动';
-    svc.style.color = env.up ? 'var(--ok)' : 'var(--bad)';
+    svc.style.color = env.up ? 'var(--ok-ink)' : 'var(--bad-ink)';
   }
   const procs = env.procs || [];
   const es = document.getElementById('env-script');
@@ -1047,7 +1053,7 @@ function render(d){
       ep.textContent = '第 ' + (hb.round || 0) + ' 轮 · ' + (hb.total || 0) + ' 道';
     } else if (hb) {
       ep.textContent = '心跳中断 ' + (hb.age == null ? '?' : hb.age) + ' 秒';
-      ep.style.color = 'var(--bad)';
+      ep.style.color = 'var(--bad-ink)';
     } else if (a.last_ts) {
       const sec = Math.max(0, Math.round(
         (new Date(d.now.replace(' ', 'T')) - new Date(a.last_ts.replace(' ', 'T'))) / 1000));
@@ -1116,7 +1122,7 @@ function render(d){
   if (bnote){
     const btot = (bad.empty || 0) + (bad.slow5 || 0) + (bad.err || 0);
     bnote.textContent = btot === 0 ? '留存日志内 0 异常' : '留存日志内共 ' + btot + ' 项异常';
-    bnote.style.color = btot === 0 ? 'var(--ok)' : '';
+    bnote.style.color = btot === 0 ? 'var(--ok-ink)' : '';
   }
 
   const au = d.audit || {};

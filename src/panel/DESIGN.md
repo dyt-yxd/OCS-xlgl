@@ -46,7 +46,7 @@
 | `--raw-light` | `rgba(60,162,221,.10)` | `rgba(24,108,145,.07)` | `rgba(233,110,58,.10)` | `rgba(55,185,146,.09)` |
 
 数据系列（柱状图/环形图/流程色）`--raw-d1`–`--raw-d5`，暗色三主题共用一套、porcelain 一套浅色：
-暗色 `#66a2cc #9066cc #cc6699 #cc8b66 #66cc9c`；porcelain `#3c7caa #6a3caa #aa3c73 #aa643c #3caa76`。
+暗色 `#66a2cc #9066cc #cc6699 #cc8b66 #66cc9c`；porcelain `#3c7caa #6a3caa #aa3c73 #aa643c #339977`。
 **`d1` 不再等于 `accent`**：需要高亮/选中的系列显式用 `--accent`，不许借 `d1` 顶。图表色板只回答"这是第几条系列"，不承担强调。
 
 ### 2.2 语义层（页面只许用这一层）
@@ -65,7 +65,7 @@
 | `--accent-2` | `--raw-accent-2` | **只用于图表系列第二条**。禁止出现在按钮、导航、标签、徽标等 UI 壳上 |
 | `--accent-soft` | `color-mix(in srgb, var(--accent) 14%, transparent)` | 选中底、hover 底 |
 | `--ok` / `--bad` / `--warn` | 语义绿 / 红 / 黄 | 状态点、色块、浅底徽章。语义色只承载含义，不做装饰 |
-| `--ok-ink` / `--bad-ink` / `--warn-ink` | `color-mix(in srgb, var(--ok) 72%, var(--text))` | **语义色当文字时用这一层**：浅色主题自动压深、暗色主题自动提亮，四主题都过 4.5:1 |
+| `--ok-ink` / `--bad-ink` / `--warn-ink` | `color-mix(in srgb, var(--ok) 72%, var(--text))` | **语义色当文字时用这一层**：暗色三主题自动提亮，实测 5.0–6.5，都过 4.5:1。**porcelain 例外**：它的 ok 绿比主文字浅，混得越多越浅，故在 `body[data-theme="porcelain"]` 内覆盖为 60%（对白卡 6.03 / 对页底 5.47） |
 
 兼容别名（`--panel` `--stroke` `--txt` `--dim` `--a1` `--c1`…`--c5`、3D 页的 `--cy` `--pu` `--txt` `--dim` `--dim2` `--line2`）只用于让历史规则不断色，新代码不许再用。
 

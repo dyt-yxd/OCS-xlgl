@@ -29,6 +29,8 @@
     --raw-accent:#186c91; --raw-accent-2:#6d44a7;
     --raw-ok:#3caa6a; --raw-bad:#aa3c45;
     --raw-light:rgba(24,108,145,.07); --raw-shadow-lg:0 20px 50px rgba(18,22,30,.14);
+    /* porcelain 的 ok 绿比主文字浅，混得越多越浅；60% 才过 4.5 */
+    --ok-ink:color-mix(in srgb,var(--ok) 60%,var(--text));
   }
   body[data-theme="magma"]{
     --raw-bg:#0d0705; --raw-surface:#160d09; --raw-surface-2:#1e120c;
@@ -77,6 +79,7 @@
   }
 
   *{box-sizing:border-box;margin:0;padding:0}
+  b,strong{font-weight:500}
   body{
     background:var(--bg);
     color:var(--text);

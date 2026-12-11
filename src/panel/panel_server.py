@@ -84,9 +84,10 @@ NAV_TMPL = """<style>
 #navx{position:fixed;right:16px;bottom:16px;z-index:99999;display:flex;gap:4px;
 padding:5px;border-radius:99px;background:#0c121b;
 border:1px solid rgba(120,200,255,.20);
-box-shadow:0 10px 30px rgba(0,0,0,.5);font:500 13px/1 system-ui,"Microsoft YaHei",sans-serif}
+box-shadow:0 10px 30px rgba(0,0,0,.5);font:500 13.5px/1 system-ui,"Microsoft YaHei",sans-serif}
 #navx a{display:block;padding:9px 15px;border-radius:99px;color:#9fb6c9;
-text-decoration:none;letter-spacing:.02em;transition:.18s;white-space:nowrap}
+text-decoration:none;letter-spacing:.02em;white-space:nowrap;
+transition:color var(--d-med,.2s) var(--ease,ease),background-color var(--d-med,.2s) var(--ease,ease)}
 #navx a:hover{color:#e6f6ff;background:rgba(60,162,221,.12)}
 #navx a.on{color:#04121b;background:#3ca2dd;font-weight:600}
 body[data-theme="magma"] #navx a:hover{background:rgba(233,110,58,.12)}

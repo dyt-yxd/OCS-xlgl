@@ -80,17 +80,22 @@
 
 | 角色 | 字号 / 字重 | 说明 |
 |---|---|---|
-| 展示大标题（show 首屏） | 56px / 300，`letter-spacing:-.025em` | 仅 `show.html` 首屏一处；窄屏降到 40 / 32 |
-| 首要 KPI | 52px / 300 | `console` 概览区左大数；`show` 用 36px |
-| 次级 KPI | 36px / 300 | `show` 的 `.cell .n`、`3d` 的 `.stat .n` 19px |
-| 区块标题 | 20–24px / 500–600 | 各页 `h1` 24px、`h2` 20px |
-| 小标题 | 14–16px / 600 | 卡片标题 |
-| 正文 | 13.5–15px / 400，行高 1.6–1.95 | 说明段落 12–12.5px，行高 1.85 |
-| 辅助 / 标签 | 11–11.5px / 400，`--text-faint` | 单位、时间戳、图例 |
-| 极小 | 9.5–10.5px | 只用于角标、轴标；不再用于"eyebrow 小标签" |
+| 展示大数字 display | 52px / 400，`letter-spacing:-.025em` | 仅 `console` 概览左大数、`show` 首屏 `h1` 两处；窄屏降到 32 |
+| 展示数字 display | 32px / 400 | `show` 的 `.cell .n` |
+| 页级标题 | 22px / 500 | 各页标题 |
+| 区块 / zone 标题 | 18px / 500 | `h2`、`.dname` 一类 |
+| 副标 / 引导文 | 15px / 400–500 | `.lede`、大数后缀 |
+| 正文 | 13.5px / 400，行高 1.6–1.95 | body 基准 13.5，卡片正文默认值 |
+| 表格 / 紧凑控件 | 12.5px / 400 | 表格单元、按钮、输入框 |
+| chip / 来源标签 | 11.5px / 400 | 分段控件、来源角标 |
+| 表头 / 微型标签 / 注释 | 10.5px / 400 | 轴标、表头、注脚 |
+
+只有这 9 档（7 档 UI + 2 档 display），四页共用。旧散值按此映射收口，不允许再出现中间值：9–10.5→10.5、11–11.5→11.5、12–12.5→12.5、13–14.5→13.5、15–17→15、19–20→18、22–26→22、32–40→32、44–56→52。
 
 规则：
 
+- 字重只用 400 / 500，600 是上限（仅 `.on` 激活与卡片标题）；靠字号和颜色拉层级，不靠加粗。所有数字 `font-variant-numeric: tabular-nums`。
+- 改字号后行高溢出，只在 4px 节奏内调 `line-height`，**不新造字号**。
 - 不写全大写 + 大字距的等宽小标签（`01 — OVERVIEW // ACTIVE`、`RELAY SANDBOX`、`LOCAL ANSWER RELAY` 这类），这类一律删除或改成正常中文小标题。
 - 标题和按钮前不加 emoji。
 - 渐变文字（`background-clip:text`）已全部删除，强调靠 `color:var(--accent)`。
@@ -101,10 +106,10 @@
 |---|---|---|---|---|
 | 主按钮 `.btn-primary` | 底 `--accent`，字 `#04121a` | 亮度降 6% | `translateY(1px)` | `opacity:.45` + `cursor:not-allowed` |
 | 次级按钮 `.btn` | 透明底 + `1px --line-strong` | 底 `--surface-2`，字转 `--text` | 底 `--accent-soft`，字 `--accent` | 同上 |
-| 可点行 `.row` | 无底 | `background:var(--surface-2)` + `translateY(-2px)`，150ms | 左侧 3px `--accent` 竖条 | — |
+| 可点行 `.row` | 无底 | `background:var(--surface-2)`，150ms，**不位移** | 左侧 3px `--accent` 竖条 | — |
 | 卡片 / 区块 | 底 `--surface`，圆角 `--r-lg`，无描边 | 无（非交互不加） | 选中时 `--e1` | 内容位显示 `—`，不显示 0 冒充数据 |
 | 分段控件 `.chip` | `--surface-2`，字 `--text-dim` | 字转 `--text` | `--accent` 底 + 深色字（`porcelain` 用白字） | — |
-| 弹层 `.sheet` | `0.95 → 1`，240ms `cubic-bezier(.2,.8,.2,1)` | — | — | `Esc` 关闭，点遮罩关闭 |
+| 弹层 `.sheet` | `0.95 → 1`，`--d-med` `--ease` | — | — | `Esc` 关闭，点遮罩关闭 |
 | 状态点 `.dot` | 8px 圆 + 文字 | — | — | — |
 | 输入框 | 底 `--surface-2`，无描边 | 描边 `--line-strong` | `:focus-visible` 外环 `0 0 0 2px var(--accent-soft)` | — |
 
@@ -113,16 +118,23 @@
 | 页面 | 允许的动效 |
 |---|---|
 | `show` | 滚动叙事联动（左列表切换 + 右 SVG 管线点亮）、分区块进场（`opacity` + `translateY(8px)`，间隔 40ms）、KPI 数字滚动（600ms，仅首次）、一层视差（背景慢于前景，封顶 60px） |
-| `console` | KPI 数字滚动（仅首次）、分区进场（8px + 40ms）、可点行 hover 上浮 `-2px`/150ms、弹窗 `0.95→1`/240ms |
+| `console` | KPI 数字滚动（仅首次）、分区进场（8px + 40ms）、可点行 hover 只换底色（不位移）、弹窗 `0.95→1`（`--d-med`） |
 | `show3d` | 选中节点边缘流光（走一圈 1.2s，仅选中时）、相机缓动、连线光点表示流向 |
-| `wrongbook` | 列表项错峰进场（`translateY(6px)` + `opacity`，间隔 40ms 封顶 240ms）、展开答案高度过渡（`grid-template-rows` `0fr↔1fr`，240ms） |
+| `wrongbook` | 列表项错峰进场（`translateY(6px)` + `opacity`，间隔 40ms 封顶 240ms）、展开答案高度过渡（`grid-template-rows` `0fr↔1fr`，`--d-med`） |
 
-硬参数：只动 `transform` / `opacity`（高度过渡例外，走 `grid-template-rows`）；进场减速、离场更快；弹层 0.2–0.3s；全局必须有 `prefers-reduced-motion: reduce` 降级（现四页齐备）。
+硬参数：
+
+- **缓动只有一条**：`--ease:cubic-bezier(.2,.7,.2,1)`，四页所有 `transition`/`animation` 都走它，不允许再出现 `ease` / `ease-out` / 自写 `cubic-bezier`。
+- **时长只有三档**：`--d-fast:.12s`（颜色、描边、opacity 等轻反馈）/ `--d-med:.2s`（控件、卡片、折叠）/ `--d-slow:.35s`（进场、进度、大块淡入）。
+- **禁止过渡布局属性**：不写 `transition:width/height`。进度条、竖线这类改固定轨道 + `transform:scaleX/scaleY`（必须带 `transform-origin`），只过渡 `transform`。
+- **hover 不用位移**：`translateY(-2px)` 一律去掉，悬停只改颜色 / 表面；`transform` 只留给进场与图形本身。
+- `linear` 只允许出现在 `show3d` 的载入旋转图标；3D 相机的 JS 缓动不属界面动效，不受此约束。
 
 ## 5. 间距与栅格
 
 - 8pt 网格，只有六档：`--s1:8` `--s2:16` `--s3:24` `--s4:32` `--s5:40` `--s6:64`。不再出现 14px / 18px / 22px 这类散值。
-- 圆角只有三档：`--r-sm:8`（小件、标签、按钮）/ `--r:12`（中间态）/ `--r-lg:16`（卡片、面板）。胶囊用 `--r-pill:99px`。原来 24 处散值已全部收进变量。
+- 圆角只有三档令牌：`--r-sm:8`（小件、标签、按钮）/ `--r:12`（中间态）/ `--r-lg:16`（卡片、面板），另有 `--r-pill:99px` 只给 chip 与导航激活态。散值只允许 `4px`（内层标签）与 `50%`（圆点/头像）；原 2/3/5px 已统一为 4px。
+- 嵌套关系按「内圆角 = 外圆角 − 内边距，最小 4px」：`--r-lg` 卡片（内边距 8–16）里放 `--r-sm` 或 4px 的标签；不允许外圆内方的错位。
 - 主工作区**非对称**，不做等宽平铺：`console` 用 `1.35fr 1fr`（概览）、`1.55fr 1fr`（图表、运行）；`show` 用 `1.45fr .55fr`（叙事）、`1.25fr 1fr`（厂商）。
 - 区块之间只用一条 `1px var(--line)` 分隔（`.zone + .zone{border-top}`），**不再给每块都套 border + shadow**。区内靠留白、分隔线、字重分层。
 - 页面外边距：`console` 32px、`show` 40px、`wrongbook` 40px（窄屏降到 16px）。`show3d` 是满屏三栏，无外边距。
@@ -185,9 +197,10 @@
 硬约束：
 - 令牌三层：原始层 body[data-theme] 只放 --raw-*，语义层和层级层必须挂 body，不能挂 :root。
 - 颜色只用语义变量（--bg --surface --surface-2 --line --text --text-dim --accent…），不写裸色值。
-- 新容器默认 --e0；圆角只用 --r-sm/--r/--r-lg；间距只用 --s1..--s6。
+- 新容器默认 --e0；圆角只用 --r-sm/--r/--r-lg（内层标签 4px）；间距只用 --s1..--s6。
+- 字号只用 9 档（10.5/11.5/12.5/13.5/15/18/22 + display 32/52），字重 400/500、600 封顶。
 - 图区之间用 1px --line 分隔，不给每块加 border + shadow。
-- 动效按页分配（见 DESIGN.md 第 4 节），不在清单里的不加；只动 transform/opacity。
+- 动效按页分配（见 DESIGN.md 第 4 节），不在清单里的不加；只动 transform/opacity；缓动只有 --ease，时长只有 --d-fast/--d-med/--d-slow。
 - 全局保留 @media (prefers-reduced-motion: reduce) 降级。
 - 不引外部 CDN、不加 emoji、不写营销词、不把实现细节写进界面。
 - 不改端口 / API 路径 / /status 返回结构；前端只读现有字段。
@@ -202,13 +215,15 @@
 
 | 文件 | 字节 | border | box-shadow | linear-gradient | radial-gradient | backdrop-filter | @keyframes | reduced-motion |
 |---|---|---|---|---|---|---|---|---|
-| console.html | 61,540 | 5 | 3 | 4 | 1 | 0 | 2 | 1 |
-| show.html | 25,646 | 2 | 1 | 4 | 1 | 0 | 0 | 1 |
-| show3d.html | 77,688 | 6 | 0 | 4 | 0 | 0 | 1 | 2 |
-| wrongbook.html | 14,644 | 3 | 0 | 4 | 0 | 0 | 1 | 1 |
+| console.html | 61,951 | 5 | 3 | 4 | 1 | 0 | 2 | 1 |
+| show.html | 26,046 | 2 | 1 | 4 | 1 | 0 | 0 | 1 |
+| show3d.html | 78,056 | 6 | 0 | 4 | 0 | 0 | 1 | 2 |
+| wrongbook.html | 14,871 | 3 | 0 | 4 | 0 | 0 | 1 | 1 |
 
-`border-radius` 计数 54 处，但全部走 `--r-sm` / `--r` / `--r-lg` / `--r-pill` 四档令牌，散值 0。
+`border-radius` 计数 54 处：令牌 30（`--r-sm` 15 / `--r-lg` 13 / `--r-pill` 1 / `--r` 1）+ 内层 4px 13 处 + `50%` 圆点 11 处，2/3/5px 散值 0。
+字号实渲染只剩 9 档（7 UI + 2 display），字重只剩 400/500/600；transition 全部走 `--ease` + 三档时长，layout 属性过渡 0。
 `class="card"` 由 19 降到 0（`console`），改为 4 个 `.zone` 功能区。
 外链 0，emoji 0，`backdrop-filter` 0。
 
-已知待收敛项：字号仍存在 18 档散值（目标 7 档），另行处理；porcelain 的 `d5`（`#3caa76`）对白卡只有 2.94:1，作为 5px 细条/环形弧这类"图形"低于 WCAG 1.4.11 的 3:1，色板是既定值，暂记为待办。
+~~已知待收敛项：字号仍存在 18 档散值（目标 7 档），另行处理；porcelain 的 `d5`（`#3caa76`）对白卡只有 2.94:1…~~
+**已解决（2026-12-11 排版收口）**：字号已收成上述 9 档；porcelain `--raw-d5` 由 `#3caa76` 改为 **`#339977`**（对白卡 3.52:1、对页底 `#f4f4ef` 3.19:1，均过 WCAG 1.4.11 的 3:1，色相保持青绿）；圆角 2/3/5px 归入 4px、99px 只留 chip 与导航激活；动效缓动收成一条 `--ease`、时长三档。统计卡装饰性小图经全站 grep（`sparkline`/`mini-bar`）确认为 0，该项无需改动。

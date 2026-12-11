@@ -469,15 +469,46 @@ try{
 /* bloom=1 强制开，bloom=0 强制关；不写参数时，真机自动开、软件渲染自动关 */
 const wantBloom = QS.get('bloom') === '0' ? false
                 : (QS.get('bloom') === '1' ? true : !isSoftware);
-if (wantBloom){
-  try{
-    composer = new THREE.EffectComposer(renderer);
-    composer.addPass(new THREE.RenderPass(scene, camera));
-    bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(1, 1), 0.62, 0.55, 0.82);
-    composer.addPass(bloomPass);
-  }catch(e){
-    composer = null; bloomPass = null;
-  }
+/* 装配 Bloom：第一帧就用当前主题的参数。主题解析顺序与 initTheme 一致
+   （?theme= → localStorage → aurora），否则第一帧会先按一个写死值渲染、再被 initTheme 改回来
+   （porcelain 上表现为闪一下过曝）。initTheme 里那次赋值仍保留——切主题时它是唯一入口。 */
+function setupBloom(){
+  let bt = QS.get('theme');
+  if (!bt){ try{ bt = localStorage.getItem('ocs-theme'); }catch(e){} }
+  const b0 = (THEME_3D[bt] || THEME_3D.aurora).bloom;
+  composer = new THREE.EffectComposer(renderer);
+  composer.addPass(new THREE.RenderPass(scene, camera));
+  bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(1, 1), b0.strength, b0.radius, b0.threshold);
+  composer.addPass(bloomPass);
+}
+/* 后处理那 6 支脚本是 <script src> 顺序加载的。快速连刷时极小概率有一支没加载完
+   （实测见过 THREE.ShaderPass / THREE.UnrealBloomPass 缺失，整页就静悄悄没有 Bloom），
+   这里补装一次：带 ?r=N 绕过失败的缓存，装好再 resize 一次让 bloom 分辨率对上。 */
+const BLOOM_LIBS = ['/lib/shaders/CopyShader.js', '/lib/shaders/LuminosityHighPassShader.js',
+  '/lib/postprocessing/EffectComposer.js', '/lib/postprocessing/RenderPass.js',
+  '/lib/postprocessing/ShaderPass.js', '/lib/postprocessing/UnrealBloomPass.js'];
+const bloomDepsOk = () => !!(THREE.CopyShader && THREE.LuminosityHighPassShader && THREE.EffectComposer
+  && THREE.RenderPass && THREE.ShaderPass && THREE.UnrealBloomPass);
+function tryBloom(){
+  try{ setupBloom(); return true; }
+  catch(e){ composer = null; bloomPass = null; return false; }
+}
+function reloadBloomLibs(round, done){
+  let n = 0;
+  BLOOM_LIBS.forEach(src=>{
+    const el = document.createElement('script');
+    el.src = src + '?r=' + round;
+    el.async = false;
+    el.onload = el.onerror = ()=>{ if (++n === BLOOM_LIBS.length) done(); };
+    document.head.appendChild(el);
+  });
+}
+if (wantBloom && !tryBloom() && !bloomDepsOk()){
+  const again = (round)=>{
+    if (tryBloom()){ resize(); return; }
+    if (round < 2) setTimeout(()=>reloadBloomLibs(round + 1, ()=>again(round + 1)), 200);
+  };
+  reloadBloomLibs(1, ()=>again(1));
 }
 
 /* 程序生成的分缝贴图：面板格线 + 细微噪点，让大面不再是一整片纯色 */

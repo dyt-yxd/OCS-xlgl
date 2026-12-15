@@ -65,6 +65,9 @@ _PRUNE_TOTAL = 0
 _OK_VERIFY = ("题库核对", "题库来源", "人工判系统对", "重复验证通过", "交叉验证通过",
               "重复验证通过+题库印证", "交叉验证通过+题库印证",
               "重复验证通过+在线题库印证", "交叉验证通过+在线题库印证")
+# 人工订正钉住的状态（#284）：模型投票只认"待复核"，题库来源又会覆盖旧结论，
+# 所以人工判过的条目必须两路都不许翻案，靠这一个常量统一引用，避免各处手写字符串。
+HUMAN_VERIFY = "人工判系统对"
 
 # ---------- 题库尺子（尺子工程） ----------
 # 用途：转正**之前**先问一次题库。题库有这题、但正确答案与模型给的答案不同，
@@ -663,6 +666,81 @@ def retire(key, reason=""):
             return cur.rowcount > 0
         finally:
             conn.close()
+
+
+def human_correct(stem, opts, answer, ans_text=None, source="错题本"):
+    """人工订正写回记忆：钉成 verify='人工判系统对'（模型与题库都不再翻案）。
+
+    为什么不走 remember()：模型票只给"待复核"，题库来源又会覆盖既有结论，
+    人工判过的东西两边都不该动，所以这里是一条独立写路径。
+
+    返回 dict：{"ok": bool, "key": str, "before": {"answer","verify"} | None, "error": ...}
+    before 是给调用方留痕用的（原答案要写进错题本备注，撤销时还得改回去）。
+    """
+    if answer is None or str(answer).strip() == "":
+        return {"ok": False, "error": "答案为空", "key": None, "before": None}
+    key, c_stem, c_opts = fingerprint(stem, opts)
+    opts_j = json.dumps(c_opts, ensure_ascii=False)
+    now = _now()
+    with _LOCK:
+        conn = _connect()
+        try:
+            row = conn.execute(
+                "SELECT answer,verify,IFNULL(dead,0) FROM mem WHERE key=?", (key,)).fetchone()
+            # 已下线的不许静默复活：下线是人工动作，订正也是人工动作，两个动作对着干时
+            # 必须由人来解，不能靠一次订正把"已下线"抹掉。
+            if row and int(row[2] or 0) == 1:
+                return {"ok": False, "key": key, "before": None,
+                        "error": "该题已在记忆中下线（dead=1），请先解除下线再订正"}
+            if row is None:
+                conn.execute(
+                    """INSERT INTO mem(key,stem,opts,answer,ans_text,source,hits,
+                                       created,last,verify,pend_n,pend_ans,pend_conflict)
+                       VALUES(?,?,?,?,?,?,0,?,?,?,0,NULL,0)""",
+                    (key, c_stem, opts_j, str(answer), ans_text, str(source), now, now,
+                     HUMAN_VERIFY))
+                before = None
+            else:
+                before = {"answer": row[0], "verify": row[1]}
+                conn.execute(
+                    """UPDATE mem SET answer=?,ans_text=COALESCE(?,ans_text),source=?,
+                              verify=?,pend_n=0,pend_ans=NULL,pend_conflict=0,last=?
+                       WHERE key=?""",
+                    (str(answer), ans_text, str(source), HUMAN_VERIFY, now, key))
+            conn.commit()
+        finally:
+            conn.close()
+    return {"ok": True, "key": key, "before": before, "error": None}
+
+
+def human_revert(stem, opts, answer):
+    """撤销人工订正：answer 改回原答案，verify 退回"待复核"，让模型重新挣票。
+
+    last 必须与 verify 一起刷新：_connect() 每进程首连会 _prune_drafts(force=True)，
+    删除条件正是 verify='待复核' 且 last < now-7天 —— 只改 verify 的话，
+    这条刚退回的草稿会在下一个进程连库时被当场删掉（#284 实测踩过）。
+    """
+    if answer is None or str(answer).strip() == "":
+        return {"ok": False, "error": "原答案为空", "key": None}
+    key, _c_stem, _c_opts = fingerprint(stem, opts)
+    now = _now()
+    with _LOCK:
+        conn = _connect()
+        try:
+            row = conn.execute("SELECT verify FROM mem WHERE key=?", (key,)).fetchone()
+            if row is None:
+                return {"ok": False, "key": key, "error": "记忆里没有这条，无需撤销"}
+            if (row[0] or "") != HUMAN_VERIFY:
+                return {"ok": False, "key": key,
+                        "error": "当前状态是 %r，不是人工订正，撤销无意义" % (row[0],)}
+            conn.execute(
+                "UPDATE mem SET answer=?,ans_text=NULL,verify='待复核',pend_n=0,pend_ans=NULL,"
+                "pend_conflict=0,last=? WHERE key=?",
+                (str(answer), now, key))
+            conn.commit()
+        finally:
+            conn.close()
+    return {"ok": True, "key": key, "error": None}
 
 
 def stats():

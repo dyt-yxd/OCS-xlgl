@@ -163,6 +163,23 @@ class WrongBook:
             self.save()
         return rec
 
+    def record_fix(self, fid, before, after, source="错题本", when=None):
+        """订正留痕（#284）：写进这条记录自己的 note 与 fix，不新增表、不改接口格式。
+
+        fix 里留着原答案，撤销时按它改回去 —— 撤销不该要求人再回忆一遍错误答案。
+        """
+        rec = self._items.get(fid)
+        if not rec:
+            return None
+        stamp = time.strftime("%Y-%m-%d %H:%M:%S",
+                              time.localtime(time.time() if when is None else when))
+        line = "%s 原答案 %s → 新答案 %s（来源=%s）" % (stamp, before, after, source)
+        old = rec.get("note") or ""
+        rec["note"] = (old + "\n" if old else "") + line
+        rec["fix"] = {"from": before, "to": after, "ts": time.time(), "by": source}
+        self.save()
+        return rec
+
     def remove(self, fid):
         if fid in self._items:
             del self._items[fid]

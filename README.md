@@ -118,6 +118,31 @@ tools/build_ruler.py 从完整题库重建指纹尺子
 - 一次真实在线作业 20 道英语题（中英两版共 40 次作答），**40/40 正确**，两版答案逐条一致
 - 单题耗时：本地通道 0.01 秒级，模型通道平均 1.8 秒
 
+## 可选：把告警推到邮箱
+
+不使用通知就跳过这节，程序行为完全不变。
+
+在 `src/notify_config.json` 里写（这个文件不进库）：
+
+```json
+{
+  "url": "mailto://账号:授权码@127.0.0.1:25/?to=收件人@example.com&mode=insecure&from=发件人@example.com",
+  "triggers": {"pool_exhausted": true, "breaker_open": true, "balance_low": true, "batch_done": true},
+  "balance_threshold": 10,
+  "dedup_sec": 600,
+  "timeout": 10
+}
+```
+
+`url` 用 apprise 的写法，三处最容易漏：主机后面那个 `/` 路径段、`?to=` 收件人、`&from=` 发件人。缺任何一处 apprise 直接拒收。
+
+**填错了不会报错，只会静默失败**——程序照常答题，邮件一封不发，原因只落在日志里，两种样子：
+
+- 格式不对（最常见是漏掉 `&from=`）：`[通知] ERROR 通知 URL 不被 apprise 接受（格式或凭据问题）: …`
+- 格式过了但没发出去（地址通、认证错、被 SMTP 拒）：`[通知] WARNING 发送失败（不影响主链路） balance_low`——这条不会告诉你为什么。
+
+余额提醒只在「正常 → 低于阈值」跨越时发一次，状态存在 `src/notify_state.json`，重启不重复发；余额回到阈值以上自动复位；改了通知配置会重新提醒一次。想立刻重收一封，删掉 `notify_state.json` 再启动。
+
 ## 已知限制
 
 - 需要自己申请模型 Key，不内置任何额度

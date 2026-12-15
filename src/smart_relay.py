@@ -625,8 +625,13 @@ except Exception as _e:
 
 
 def _notify_balance_if_low():
-    """启动时用 zhipu_balance.txt 里最近一次同步的余额做一次阈值检查。
-    只在启动时看一次：余额是别人（balance_sync）写的快照，链路里不去读文件。"""
+    """启动时做一次余额阈值检查，**只在"正常 → 低于阈值"这个跨越上发一次**。
+
+    为什么要有状态文件：余额快照在低位会持续几天，光靠进程内的 10 分钟去重，
+    每重启一次就发一封，实际上变成了"启动即刷屏"。这里把"已经提醒过"落盘到
+    notify_state.json（.gitignore 忽略），只有跨越才发；余额回到阈值以上就重置。
+    状态文件读坏了就当没提醒过——宁可多发一封，也不要因为一个坏 JSON 永远不报警。
+    """
     try:
         p = os.path.join(BASE, "zhipu_balance.txt")
         if not os.path.isfile(p):
@@ -635,15 +640,74 @@ def _notify_balance_if_low():
             first = (f.readline() or "").strip()
         money = float(re.sub(r"[^0-9.]", "", first) or 0)
         import notify as _nt
-        thr = float(_nt.load_config().get("balance_threshold") or _nt.DEFAULT_BALANCE)
-        if money < thr:
-            print("[通知] 余额 %s 元低于阈值 %s 元，发一封提醒" % (money, thr))
-            return _notify("balance_low", balance=money, threshold=thr)
+        cfg = _nt.load_config()
+        thr = float(cfg.get("balance_threshold") or _nt.DEFAULT_BALANCE)
+        # 记下"这次提醒是针对哪份配置发的"：如果用户后来改了 url/阈值（最常见是修好了
+        # 那个填错的地址），指纹变了就当没提醒过、重新发一次——否则修好配置的人会以为还是坏的。
+        url = ""
+        try:
+            url = _nt._resolve_url(None, cfg) or ""
+        except Exception:
+            url = (cfg.get("url") or "")
+        cfg_fp = hashlib.sha1(("%s|%s" % (url, thr)).encode("utf-8")).hexdigest()[:12]
+        st = _load_notify_state()
+        if money >= thr:
+            # 已恢复：清掉标记，下次再跌破才算新的跨越
+            if st.get("balance_low"):
+                _save_notify_state({"balance_low": False, "balance": money,
+                                    "cfg_fp": cfg_fp, "ts": _now_str()})
+                print("[通知] 余额回到阈值以上（%s ≥ %s 元），提醒状态已重置" % (money, thr))
+            return False
+        if st.get("balance_low"):
+            if st.get("cfg_fp") and st.get("cfg_fp") != cfg_fp:
+                print("[通知] 余额仍低于阈值，但通知配置变了，重新提醒一次")
+            else:
+                print("[通知] 余额 %s 元仍低于阈值 %s 元，上次已提醒过，本次不重发" % (money, thr))
+                return False
+        print("[通知] 余额 %s 元跌破阈值 %s 元，发一封提醒" % (money, thr))
+        ok = _notify("balance_low", balance=money, threshold=thr)
+        # 只有真的排上队才记状态：配置还没填好时不记，
+        # 否则填好配置后要等到下一次跨越才提醒，中间一直静默。
+        if ok:
+            _save_notify_state({"balance_low": True, "balance": money,
+                                "threshold": thr, "cfg_fp": cfg_fp, "ts": _now_str()})
+        return ok
     except Exception:
         return False
     return False
 
 
+def _now_str():
+    return time.strftime("%Y-%m-%d %H:%M:%S")
+
+
+NOTIFY_STATE = os.path.join(BASE, "notify_state.json")
+
+
+def _load_notify_state():
+    """读通知状态；缺失/坏掉一律返回 {}（= 没提醒过），绝不抛。"""
+    try:
+        with open(NOTIFY_STATE, "r", encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except FileNotFoundError:
+        return {}
+    except Exception as e:
+        print("[通知] 状态文件读取失败，按未提醒处理:", e)
+        return {}
+
+
+def _save_notify_state(d):
+    """原子写（临时文件 + os.replace），失败只打一行，不影响启动。"""
+    try:
+        tmp = NOTIFY_STATE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(d, f, ensure_ascii=False, sort_keys=True)
+        os.replace(tmp, NOTIFY_STATE)
+        return True
+    except Exception as e:
+        print("[通知] 状态文件写入失败(忽略):", e)
+        return False
 try:
     _notify_balance_if_low()
 except Exception:

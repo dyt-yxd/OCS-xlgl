@@ -21,6 +21,11 @@ usage/
 __pycache__/
 *.pyc
 *.pyo
+# 通知配置与通知状态（本机凭证/本机状态，不进库）
+src/notify_config.json
+src/notify_config.json.tmp
+src/notify_state.json
+src/notify_state.json.tmp
 # 图形向导运行时产物
 .wizard_state.json
 向导启动日志.txt

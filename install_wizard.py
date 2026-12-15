@@ -579,19 +579,14 @@ class Wizard(tk.Tk):
         self.btn_next.configure(text="下一步 →", command=self.go_next)
 
     def _port_state(self, port=None):
+        """(busy, mine)。只查 LISTEN，绝不建连接：本机连未监听端口固定约 2 秒才回 RST，
+        connect_ex 判活会让界面白等（2026-12-14 控制台卡死就是这么来的）。"""
         port = port or self.state["port"]
-        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        s.settimeout(0.6)
-        try:
-            if s.connect_ex(("127.0.0.1", port)) != 0:
-                return False, False
-        except Exception:
+        if not port_listening(port):
             return False, False
-        finally:
-            s.close()
         mine = False
         try:
-            with urllib.request.urlopen("http://127.0.0.1:%d/status" % port, timeout=2) as r:
+            with urllib.request.urlopen("http://127.0.0.1:%d/status" % port, timeout=1) as r:
                 j = json.loads(r.read().decode("utf-8"))
                 mine = j.get("service") == "OCS小管家"
         except Exception:
@@ -1115,13 +1110,6 @@ class Wizard(tk.Tk):
             self.launch_label.configure(text="找不到程序目录，无法启动", fg=RED)
             self._set_footer(back=True, next_text=None)
             return
-        busy, mine = self._port_state(self.state["port"])
-        if mine:
-            self._launching = False
-            self.launch_label.configure(text="服务已经在运行，直接进入下一步", fg=GREEN)
-            self.after(600, lambda: self.show(9))
-            return
-        self.launch_label.configure(text="正在启动 smart_relay.py …", fg=CYAN)
         env = os.environ.copy()
         env["OCS_PORT"] = str(self.state["port"])
         if self.state.get("mode") == "local":
@@ -1130,6 +1118,16 @@ class Wizard(tk.Tk):
             env["OCS_ALLOW_NO_KEY"] = "1"
 
         def work():
+            # 判活挪进这个线程：_port_state 要查 LISTEN、命中后还要问一次 /status，
+            # 留在主线程会让「下一步」白等（服务没起时旧实现固定 0.6 秒、命中后最多 2 秒）。
+            busy, mine = self._port_state(self.state["port"])
+            if mine:
+                # 判定期间 _launching 一直是 True，重复点击仍被上面那道闸挡住；
+                # 确认「已在本机运行」才在回主线程时复位，闸不会漏。
+                self._post(self._enter_ready_page)
+                return
+            self._post(lambda: self.launch_label.configure(
+                text="正在启动 smart_relay.py …", fg=CYAN))
             # 先拉起免费题库聚合器（仅 Windows；不支持或启动失败都不阻断主流程）
             if self.tiku_available():
                 self._post(lambda: self.launch_label.configure(
@@ -1159,6 +1157,14 @@ class Wizard(tk.Tk):
             self._post(lambda: self.launch_fail("等待 17 秒仍未就绪\n" + self._log_tail()))
 
         threading.Thread(target=work, daemon=True).start()
+
+    def _enter_ready_page(self):
+        """服务已在本机运行：复位启动闸、给文案、600ms 后直接进完成页。"""
+        self._launching = False
+        # 判活期间用户可能已经切走页面，控件没了就只跳页、不改字
+        if getattr(self, "launch_label", None) and self.launch_label.winfo_exists():
+            self.launch_label.configure(text="服务已经在运行，直接进入下一步", fg=GREEN)
+        self.after(600, lambda: self.show(9))
 
     def _log_tail(self):
         try:

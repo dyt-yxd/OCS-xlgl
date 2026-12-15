@@ -224,6 +224,49 @@ TIKU_TIMEOUT = 8
 # 熔断器与时间预算已迁移到 resilience 模块（2026-12-04），本文件直接使用导入的同名对象。
 # 端口/日志可用环境变量覆盖：日常默认 8765 + relay_*.log；测试实例用独立端口和独立日志，互不污染
 PORT = int(os.environ.get("OCS_PORT", "8765"))
+# 绑定地址（#285）：默认仍是回环，不带 --host 时行为与历史逐项一致。
+# 只接 IPv4 字面量，不做域名解析、不引入 dual-stack —— 面板和 OCS 端都按 IPv4 连。
+BIND_HOST = "127.0.0.1"
+
+
+def _is_loopback(host):
+    return host.startswith("127.") or host == "::1"
+
+
+def _check_ipv4(text):
+    """--host 只收 IPv4 字面量：写错就立刻退出，别等到 bind 时抛一堆栈。"""
+    parts = str(text).split(".")
+    if len(parts) != 4 or not all(p.isdigit() and 0 <= int(p) <= 255 for p in parts):
+        raise SystemExit("--host 只接受 IPv4 字面地址（如 127.0.0.1 / 0.0.0.0 / 192.168.1.10），收到：%r"
+                         % (text,))
+    return str(text)
+
+
+def _lan_ips(bind):
+    """本机可用 IPv4：绑 0.0.0.0 时列全，绑具体网卡 IP 时只报它自己。"""
+    if not bind.startswith("0.0.0.0"):
+        return [bind]
+    ips = []
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ip = info[4][0]
+            if ip not in ips and not _is_loopback(ip):
+                ips.append(ip)
+    except Exception:
+        pass
+    if not ips:
+        # 某些 Windows 主机名解析不到网卡地址，用 UDP connect 拿主网卡出口 IP。
+        # connect 只建路由表项、不发包，所以离线也不会卡。
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            try:
+                s.connect(("8.8.8.8", 53))
+                ips = [s.getsockname()[0]]
+            finally:
+                s.close()
+        except Exception:
+            pass
+    return ips
 _LOG_PREFIX = os.environ.get("OCS_LOG_PREFIX", "relay")
 DEBUG_LOG = os.path.join(BASE, _LOG_PREFIX + "_debug.log")
 DEBUG_LOG_MAX = int(os.environ.get("OCS_DEBUG_MAX", str(2 * 1024 * 1024)))  # 调试日志单文件上限默认 2MB，超了滚成 .1，只留最近一份，避免无限长
@@ -2528,7 +2571,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send({"status": "closing", "service": "OCS小管家", "port": PORT})
             threading.Thread(target=_request_shutdown, args=("HTTP /shutdown",), daemon=True).start()
             return
-        self._send({"status": "ok", "service": "OCS小管家", "port": PORT,
+        # bind 供面板/排障确认实际绑定面（#285）：默认恒为 127.0.0.1
+        self._send({"status": "ok", "service": "OCS小管家", "port": PORT, "bind": BIND_HOST,
                     "mode": "full" if ZHIPU_KEY else "local"})
 
     def do_OPTIONS(self):
@@ -2691,6 +2735,15 @@ def port_in_use(port):
         s.close()
 
 if __name__ == "__main__":
+    # --host 只给命令行用：安装向导不传，所以从向导起的服务永远只在回环。
+    # 对外开放等于无鉴权（/shutdown 仍限本机），这是有意的取舍，横幅里明说。
+    import argparse
+    _ap = argparse.ArgumentParser(
+        description="OCS 智能中转小管家：默认只监听 127.0.0.1:%d。" % PORT)
+    _ap.add_argument("--host", default="127.0.0.1", metavar="IPv4",
+                     help="绑定地址，默认 127.0.0.1（仅本机）；传 0.0.0.0 或本机网卡 IP 可对局域网开放，"
+                          "注意接口无鉴权")
+    BIND_HOST = _check_ipv4(_ap.parse_args().host)
     if not ZHIPU_KEY:
         print("【本地模式】没有找到 zhipu_key.txt 或内容为空。")
         print("  现在只启用本地规则、本地计算引擎和题库，不联网、不花钱。")
@@ -2707,6 +2760,11 @@ if __name__ == "__main__":
     else:
         print("本地模式：跳过模型审计与记忆复验线程（两者都要模型答案做对照）")
     print("智能中转小管家已启动：http://127.0.0.1:%d" % PORT)
+    if not _is_loopback(BIND_HOST):
+        for _ip in _lan_ips(BIND_HOST):
+            print("局域网访问：http://%s:%d" % (_ip, PORT))
+        print("【警告】已对局域网开放，接口无鉴权，同网段任何人都能访问与答题")
+        print("若其他设备连不上：Windows 防火墙需要放行 TCP %d（或首次弹窗时选“允许访问”）" % PORT)
     print("言溪 token：", "已配置" if read_yanxi_token() else "未配置（分歧时将退回 FlashX）")
     if deepseek_fallback is None:
         print("最后保险 DeepSeek：模块未加载（不影响答题）")
@@ -2716,7 +2774,7 @@ if __name__ == "__main__":
             print(f"最后保险 DeepSeek：已启用（{deepseek_fallback.MODEL}，仅在双模型失败/仲裁无果时调用一次）")
         else:
             print("最后保险 DeepSeek：未配置 deepseek_key.txt，保持纯零成本模式")
-    _SERVER = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    _SERVER = ThreadingHTTPServer((BIND_HOST, PORT), Handler)
     for _sig in (getattr(signal, "SIGINT", None), getattr(signal, "SIGTERM", None),
                  getattr(signal, "SIGBREAK", None)):
         if _sig is None:

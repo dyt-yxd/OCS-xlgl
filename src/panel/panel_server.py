@@ -11,7 +11,6 @@ import io
 import re
 import json
 import time
-import socket
 import datetime
 import subprocess
 import threading
@@ -75,6 +74,9 @@ RE_BLOCK = re.compile(
 RE_ERR = re.compile(r"\[错误\] (.*?)\r?\n")
 
 CACHE = {"ready": False}
+# 端口判活结果的短缓存：build() 里 8765/8060 各问一次，worker 又每 4 秒一轮，
+# 同一秒内的重复查询没必要重走一遍连接表/子进程。
+_ALIVE_CACHE = {}
 
 # 统一导航：注入到四个页面底部右侧，点一下就直接切页面，不用记三个网址。
 # 用独立 id 与内联样式，避免和各页面自己的 CSS 打架。
@@ -160,14 +162,51 @@ def read_text(path):
 
 
 def port_alive(port):
-    s = socket.socket()
-    s.settimeout(0.5)
+    """端口上有没有进程在 LISTEN —— 只查连接表，不建连接。
+
+    不能再用 connect_ex：本机内核在「目标端口无人监听」时，TCP 连接失败要约 2 秒
+    才返回，而成功路径只要 0–15ms。服务停着时 build() 里的两次调用就要白等 2 秒，
+    把整次刷新拖到 3 秒。查连接表不发包，永远毫秒级。
+    结果缓存 1 秒：worker 每 4 秒刷一次、每个请求也会触发 build，不必反复遍历整张表。
+    """
+    now = time.time()
+    hit = _ALIVE_CACHE.get(port)
+    if hit is not None and now - hit[0] < 1.0:
+        return hit[1]
+    up = _listen_now(port)
+    _ALIVE_CACHE[port] = (now, up)
+    return up
+
+
+def _listen_now(port):
+    """真正的查询：psutil 优先，缺了退回 netstat；两条路都不建连接。"""
+    if psutil is not None:
+        try:
+            for c in psutil.net_connections(kind="tcp"):
+                la = getattr(c, "laddr", None)
+                if la and getattr(la, "port", None) == port and c.status == psutil.CONN_LISTEN:
+                    return True
+            return False
+        except Exception:
+            pass      # 权限不足等情况拿不到全表，退回 netstat，绝不让面板崩
+    cmd = ["netstat", "-ano"] if os.name == "nt" else ["netstat", "-an"]
     try:
-        return s.connect_ex(("127.0.0.1", port)) == 0
+        out = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
+                             errors="ignore", timeout=3,
+                             creationflags=_NO_WINDOW).stdout
     except Exception:
         return False
-    finally:
-        s.close()
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) < 4 or not parts[0].lower().startswith("tcp"):
+            continue
+        if not any(p.upper().startswith("LISTEN") for p in parts):
+            continue
+        # Windows：TCP  127.0.0.1:8765  0.0.0.0:0  LISTENING  92248
+        # macOS：  tcp4  0  0  127.0.0.1.8770  *.*  LISTEN
+        if parts[1].endswith(":%d" % port) or parts[3].endswith(".%d" % port):
+            return True
+    return False
 
 
 def pid_on_port(port):
@@ -611,13 +650,18 @@ def build_vendors():
 TEST_STATUS = os.path.join(TEST_ROOT, "运行状态.json")
 _ENV = {"t": 0.0, "d": None}
 def _list_test_procs():
-    """扫进程命令行，只留脚本路径落在 测试\ 下的 python 进程。psutil 不可用时返回空。"""
+    """扫进程命令行，只留脚本路径落在 测试\ 下的 python 进程。psutil 不可用时返回空。
+
+    只对「路径确实落在 测试\ 下」的进程再取 create_time / memory_info：
+    这两个字段要对每个进程各问一次内核，370 个进程就要 1.9 秒，而真正命中的
+    通常 0~2 个。整次 build() 的时间大头一度就在这里。
+    """
     if psutil is None:
         return []
     out = []
     prefix = os.path.normcase(os.path.abspath(TEST_ROOT)) + os.sep
     try:
-        for pr in psutil.process_iter(["pid", "cmdline", "create_time", "memory_info"]):
+        for pr in psutil.process_iter(["pid", "cmdline"]):
             try:
                 cmd = pr.info.get("cmdline") or []
                 py = next((x for x in cmd if x.lower().endswith(".py")), None)
@@ -631,8 +675,14 @@ def _list_test_procs():
                 p = os.path.normcase(os.path.abspath(py))
                 if not p.startswith(prefix):
                     continue
-                ct = pr.info.get("create_time")
-                mi = pr.info.get("memory_info")
+                ct = None
+                mi = None
+                try:
+                    pp = psutil.Process(pr.info["pid"])
+                    ct = pp.create_time()
+                    mi = pp.memory_info()
+                except Exception:
+                    pass
                 out.append({
                     "pid": pr.info["pid"], "script": os.path.basename(py),
                     "mins": int((time.time() - ct) / 60) if ct else None,
@@ -729,6 +779,7 @@ def _ctrl_alive(c, key):
 
 
 def build():
+    t0 = time.time()
     relay_up = port_alive(RELAY_PORT)
     tiku_up = port_alive(TIKU_PORT)
     relay_pid = pid_on_port(RELAY_PORT) if relay_up else None
@@ -754,6 +805,12 @@ def build():
     }
     CACHE.clear()
     CACHE.update(snap)
+    # 只在明显变慢时打一行：日志本来就多，正常的 100~300ms 不值得占位，
+    # 但一旦又出现"某个判活/读日志走了 2 秒"的回归，这一行能直接指出时间点。
+    cost = time.time() - t0
+    if cost > 1.0:
+        print("[面板] build 耗时 %.2fs（relay=%s tiku=%s）"
+              % (cost, relay_up, tiku_up))
 
 
 def worker():

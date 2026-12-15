@@ -38,6 +38,13 @@ import tkinter as tk
 from tkinter import font as tkfont
 from tkinter import ttk
 
+# psutil 是可选依赖（打包清单里没有它），只用来"不建连接地查端口在不在听"。
+# 缺了必须能照常跑：下面 port_listening 会自动退回解析 netstat。
+try:
+    import psutil
+except Exception:
+    psutil = None
+
 # ---------------- 路径 ----------------
 BASE = os.path.dirname(os.path.abspath(__file__))
 KEY_PATH = os.path.join(BASE, "zhipu_key.txt")
@@ -87,6 +94,57 @@ def find_panel_dir():
     if os.path.isfile(os.path.join(d, "panel_server.py")):
         return d
     return None
+
+
+# ---------------- 端口判活（不建连接） ----------------
+# 本机内核对「无人监听的端口」返回 TCP 失败要约 2 秒才回（成功路径只要 0–15ms），
+# 所以判活只要用 connect_ex，服务停着时每问一次就白等 2 秒。界面每 3 秒问一轮，
+# 两次探测就把 Tk 主线程塞满，窗口被 Windows 判成「未响应」——这就是卡死的根。
+# 查系统连接表不发包、不走那条失败路径，永远毫秒级。
+_LISTEN_CACHE = {}
+_LISTEN_TTL = 1.5      # 一次刷新里要问 8765/8770/8060，缓存一下免得重复遍历连接表
+
+
+def port_listening(port):
+    """端口上有没有进程在 LISTEN。只查连接表，绝不建连接。"""
+    now = time.time()
+    hit = _LISTEN_CACHE.get(port)
+    if hit is not None and now - hit[0] < _LISTEN_TTL:
+        return hit[1]
+    up = _listen_now(port)
+    _LISTEN_CACHE[port] = (now, up)
+    return up
+
+
+def _listen_now(port):
+    """真正查一次：psutil 优先，缺了退回 netstat；两条路都不建连接。"""
+    if psutil is not None:
+        try:
+            for c in psutil.net_connections(kind="tcp"):
+                la = getattr(c, "laddr", None)
+                if la and getattr(la, "port", None) == port and c.status == psutil.CONN_LISTEN:
+                    return True
+            return False
+        except Exception:
+            pass      # psutil 在部分平台/权限下拿不到全表，退回 netstat，不能让界面崩
+    cmd = ["netstat", "-ano"] if os.name == "nt" else ["netstat", "-an"]
+    flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
+                             errors="ignore", timeout=3, creationflags=flags).stdout
+    except Exception:
+        return False
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) < 4 or not parts[0].lower().startswith("tcp"):
+            continue
+        if not any(p.upper().startswith("LISTEN") for p in parts):
+            continue
+        # Windows：TCP  127.0.0.1:8765  0.0.0.0:0  LISTENING  92248
+        # macOS：  tcp4  0  0  127.0.0.1.8770  *.*  LISTEN
+        if parts[1].endswith(":%d" % port) or parts[3].endswith(".%d" % port):
+            return True
+    return False
 
 # ---------------- 配色（深色科技风：青 + 紫） ----------------
 BG = "#0B1220"
@@ -145,6 +203,14 @@ class Wizard(tk.Tk):
         self.checks = {}
         self._lock = threading.Lock()
         self._queue = []
+        # 控制台的运行状态由后台线程探测、写进这个缓存，主线程只负责按它重画。
+        # probed=False 表示还没探测过一轮，此时界面保持「检查中…」不要瞎写「已停止」。
+        self._console_state = {"relay_ok": False, "panel_ok": False,
+                               "ts": 0.0, "probed": False}
+        self._console_probe_busy = False
+        self._console_stopping = False
+        self._console_starting = False
+        self._launching = False
         self._build_shell()
         if self.entry_mode == "console":
             # 启动入口：先画控制台，500ms 后自动拉起服务（已在运行则不重复启动）
@@ -876,6 +942,10 @@ class Wizard(tk.Tk):
         return os.name == "nt" and os.path.isfile(TIKU_EXE)
 
     def tiku_ready(self):
+        # 同两段式：没在听就直接 False。这个方法在启动线程里循环调用（最多 40 次），
+        # 每次白等 2 秒的话，一次"启动服务"光等 tiku 就要 80 秒。
+        if not port_listening(TIKU_PORT):
+            return False
         try:
             urllib.request.urlopen(TIKU_ADAPTER_URL, timeout=2).read()
             return True
@@ -922,9 +992,15 @@ class Wizard(tk.Tk):
 
     # ---------------- 网页控制台 panel_server（8770） ----------------
     def panel_ok(self):
-        """8770 面板是否活着。返回 200 算活着；其他 HTTP 码说明服务已应答，也算活着。"""
+        """8770 面板是否活着。返回 200 算活着；其他 HTTP 码说明服务已应答，也算活着。
+
+        同样两段式：没有 LISTEN 就直接 False，不建连接。面板停着时每 3 秒白等 2 秒
+        正是卡死的另一半原因。
+        """
+        if not port_listening(PANEL_PORT):
+            return False
         try:
-            with urllib.request.urlopen(PANEL_URL, timeout=2) as r:
+            with urllib.request.urlopen(PANEL_URL, timeout=1) as r:
                 return r.status == 200
         except urllib.error.HTTPError:
             return True
@@ -976,12 +1052,16 @@ class Wizard(tk.Tk):
         self._kill_by_port(PANEL_PORT)
 
     def _kill_by_port(self, port):
-        """按监听端口结束进程（兜底）。Windows 之外的平台只关本进程起的进程。"""
+        """按监听端口结束进程（兜底）。Windows 之外的平台只关本进程起的进程。
+
+        每个超时都必须给死：netstat 卡住只是慢，taskkill 卡住会让整个「停止服务」
+        无限挂着——而这条路径一次要跑三个端口。
+        """
         if os.name != "nt":
             return
         try:
             out = subprocess.run(["netstat", "-ano"], capture_output=True, text=True,
-                                 encoding="utf-8", errors="ignore", timeout=8,
+                                 encoding="utf-8", errors="ignore", timeout=3,
                                  creationflags=subprocess.CREATE_NO_WINDOW).stdout
         except Exception:
             return
@@ -994,7 +1074,7 @@ class Wizard(tk.Tk):
         for pid in pids:
             try:
                 subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True,
-                               creationflags=subprocess.CREATE_NO_WINDOW)
+                               timeout=5, creationflags=subprocess.CREATE_NO_WINDOW)
             except Exception:
                 pass
 
@@ -1014,21 +1094,30 @@ class Wizard(tk.Tk):
         # launch_label 已被 _clear 销毁，继续操作会抛 TclError，直接退出。
         if not getattr(self, "launch_label", None) or not self.launch_label.winfo_exists():
             return
+        # 启动页是 after(300) 延迟触发的；判活挪到后台线程后，同一瞬间进来的第二次
+        # 点击可能再排一次，两道都跑到 Popen 就会起两个 relay（Windows 下能同时占住
+        # 8765）。这里用一把闸把「一次启动」串起来，重复触发直接忽略。
+        if getattr(self, "_launching", False):
+            return
+        self._launching = True
         if self.state["mode"] == "full" and self.state.get("key"):
             try:
                 with open(KEY_PATH, "w", encoding="utf-8") as f:
                     f.write(self.state["key"].strip())
             except Exception as e:
+                self._launching = False
                 self.launch_label.configure(text="写入 Key 失败：%s" % e, fg=RED)
                 self._set_footer(back=True, next_text="重试", hint="")
                 self.btn_next.configure(command=self.begin_launch)
                 return
         if APP_DIR is None:
+            self._launching = False
             self.launch_label.configure(text="找不到程序目录，无法启动", fg=RED)
             self._set_footer(back=True, next_text=None)
             return
         busy, mine = self._port_state(self.state["port"])
         if mine:
+            self._launching = False
             self.launch_label.configure(text="服务已经在运行，直接进入下一步", fg=GREEN)
             self.after(600, lambda: self.show(9))
             return
@@ -1079,18 +1168,28 @@ class Wizard(tk.Tk):
             return "（没有日志）"
 
     def status_ok(self, port):
+        """先问端口在不在听，确认在听才发 /status；没起来时一次 HTTP 都不发。
+
+        服务停着时那次连接要走满内核的 2 秒失败路径（见 port_listening 上面的说明），
+        而这里每 3 秒就要问一轮，必须掐掉。确认有 LISTEN 之后连接走成功路径（0–15ms），
+        timeout 收到 1 秒足够，还能顺手挡住"端口在听但进程卡死不应答"。
+        """
+        if not port_listening(port):
+            return False
         try:
-            with urllib.request.urlopen("http://127.0.0.1:%d/status" % port, timeout=2) as r:
+            with urllib.request.urlopen("http://127.0.0.1:%d/status" % port, timeout=1) as r:
                 return json.loads(r.read().decode("utf-8")).get("status") == "ok"
         except Exception:
             return False
 
     def launch_ok(self):
+        self._launching = False
         self.launch_label.configure(text="启动成功 ✓", fg=GREEN)
         self._save_state()
         self.after(500, lambda: self.show(9))
 
     def launch_fail(self, msg):
+        self._launching = False
         self.launch_label.configure(text="启动失败：\n" + msg, fg=RED)
         self._set_footer(back=True, next_text="重试", hint="日志已保存在 向导启动日志.txt")
         self.btn_next.configure(command=self.begin_launch)
@@ -1142,8 +1241,11 @@ class Wizard(tk.Tk):
         br.pack(anchor="w", padx=20, pady=(0, 18))
         tk.Button(br, text="启动服务", command=self.console_start, bg=GREEN, fg="#062017",
                   relief="flat", font=self.f["body"], padx=16, pady=6, cursor="hand2").pack(side="left")
-        tk.Button(br, text="停止服务", command=self.console_stop, bg=RED, fg="#2A0707",
-                  relief="flat", font=self.f["body"], padx=16, pady=6, cursor="hand2").pack(side="left", padx=8)
+        # 「停止服务」要留引用：点下去立刻置灰，防止连点排队（停止过程本身在后台线程跑）
+        self.console_stop_btn = tk.Button(br, text="停止服务", command=self.console_stop, bg=RED,
+                                          fg="#2A0707", relief="flat", font=self.f["body"],
+                                          padx=16, pady=6, cursor="hand2")
+        self.console_stop_btn.pack(side="left", padx=8)
         tk.Button(br, text="打开控制台", command=self.console_open, bg=CARD_HL, fg=TEXT,
                   relief="flat", font=self.f["body"], padx=16, pady=6, cursor="hand2").pack(side="left")
         tk.Button(br, text="重新配置", command=self.reconfigure, bg=CARD_HL, fg=TEXT,
@@ -1161,25 +1263,87 @@ class Wizard(tk.Tk):
         csw = getattr(self, "console_status", None)
         if csw is None or not csw.winfo_exists():
             return
-        ok = self.status_ok(self.state["port"])
-        pok = self.panel_ok()
-        panel_txt = ("网页控制台：运行中 %s" % PANEL_URL if pok
-                     else "网页控制台：未启动（点「打开控制台」会自动拉起）")
-        if ok:
-            self.console_status.configure(text="运行中 ●", fg=GREEN)
-            self.console_detail.configure(
-                text="地址：http://127.0.0.1:%d    端口：%d    模式：%s\n%s"
-                     % (self.state["port"], self.state["port"],
-                        "联网增强" if self.state["mode"] == "full" else "本地模式",
-                        panel_txt))
-        else:
-            self.console_status.configure(text="已停止 ○", fg=MUTED)
-            self.console_detail.configure(text="当前没有检测到运行中的服务。\n" + panel_txt)
+        # 主线程只读缓存重画，探测丢给后台线程：以前把 status_ok + panel_ok 串在这里跑，
+        # 服务停着时两次探测各走满 2 秒超时（合计 4 秒 > 3 秒刷新周期），主线程被占满，
+        # 消息泵排不进去，窗口被判「未响应」——卡死就是这么来的。
+        self._render_console()
+        self._console_probe_now()
         self.after(3000, self.refresh_console)
 
+    def _console_probe_now(self):
+        """起一次后台探测。已在探测中就不重复排队，避免刷新变快后堆线程。"""
+        if getattr(self, "_console_probe_busy", False):
+            return
+        self._console_probe_busy = True
+
+        def work():
+            st = {"relay_ok": False, "panel_ok": False, "ts": 0.0, "probed": True}
+            try:
+                st["relay_ok"] = self.status_ok(self.state["port"])
+                st["panel_ok"] = self.panel_ok()
+            finally:
+                st["ts"] = time.time()
+                self._post(lambda st=st: self._console_probe_done(st))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _console_probe_done(self, st):
+        self._console_state = st
+        self._console_probe_busy = False
+        self._render_console()
+
+    def _render_console(self):
+        """按 self._console_state 写两个 Label；文案与改动前逐字一致。"""
+        csw = getattr(self, "console_status", None)
+        det = getattr(self, "console_detail", None)
+        if csw is None or not csw.winfo_exists():
+            return
+        st = self._console_state
+        if not st.get("probed"):
+            return              # 还没探测过：保持「检查中…」，不误报「已停止」
+        panel_txt = ("网页控制台：运行中 %s" % PANEL_URL if st.get("panel_ok")
+                     else "网页控制台：未启动（点「打开控制台」会自动拉起）")
+        if st.get("relay_ok"):
+            csw.configure(text="运行中 ●", fg=GREEN)
+            if det is not None and det.winfo_exists():
+                det.configure(
+                    text="地址：http://127.0.0.1:%d    端口：%d    模式：%s\n%s"
+                         % (self.state["port"], self.state["port"],
+                            "联网增强" if self.state["mode"] == "full" else "本地模式",
+                            panel_txt))
+        else:
+            csw.configure(text="已停止 ○", fg=MUTED)
+            if det is not None and det.winfo_exists():
+                det.configure(text="当前没有检测到运行中的服务。\n" + panel_txt)
+
     def console_start(self):
-        if not self.status_ok(self.state["port"]):
-            self.show(8)
+        """点「启动服务」：没在跑才走向导的启动页。
+
+        判活放到后台线程：psutil 缺失时要拉一次 netstat（几百毫秒），
+        而这里还是 Tk 回调，一律不占主线程。
+
+        判活异步之后，两次点击不再被主线程自动排队，前一次的探测还没回来就
+        再点一次会连着开两遍启动页、起第二个 relay（Windows 上两个进程能同时
+        占住 8765），所以这里自己加一道闸。
+        """
+        if getattr(self, "_console_starting", False):
+            return
+        self._console_starting = True
+
+        def work():
+            try:
+                need = not self.status_ok(self.state["port"])
+            except Exception:
+                need = True
+
+            def done():
+                self._console_starting = False
+                if need:
+                    self.show(8)
+
+            self._post(done)
+
+        threading.Thread(target=work, daemon=True).start()
 
     def console_autostart(self):
         """启动入口（--console）专用：服务没在跑就自动拉起，进度写进控制台卡片。
@@ -1196,18 +1360,6 @@ class Wizard(tk.Tk):
             self.console_status.configure(text="无法启动", fg=RED)
             self.console_detail.configure(text="找不到程序目录（程序/src 下没有 smart_relay.py）。")
             return
-        relay_up = self.status_ok(self.state["port"])
-        panel_up = self.panel_ok()
-        if relay_up and panel_up:
-            # 全都在跑：只把浏览器送到控制台，不重复起任何进程
-            self._console_launch_ok(True)
-            return
-        if relay_up:
-            self.console_status.configure(text="正在启动网页控制台…", fg=CYAN)
-            self.console_detail.configure(text="主服务已在运行，正在补起 8770 网页控制台。")
-        else:
-            self.console_status.configure(text="正在自动启动…", fg=CYAN)
-            self.console_detail.configure(text="正在拉起本地服务，通常 2–5 秒。")
         env = os.environ.copy()
         env["OCS_PORT"] = str(self.state["port"])
         if self.state.get("mode") == "local":
@@ -1216,6 +1368,20 @@ class Wizard(tk.Tk):
             env["OCS_ALLOW_NO_KEY"] = "1"
 
         def work():
+            # 两次探测从主线程搬到这里：服务停着时它们要各走满 2 秒超时，
+            # 留在主线程上就是双击图标后窗口先僵 4 秒。判定口径与原来一致。
+            relay_up = self.status_ok(self.state["port"])
+            panel_up = self.panel_ok()
+            if relay_up and panel_up:
+                # 全都在跑：只把浏览器送到控制台，不重复起任何进程
+                self._post(lambda: self._console_launch_ok(True))
+                return
+            if relay_up:
+                self._post(lambda: self._set_console_text(
+                    "正在启动网页控制台…", CYAN, "主服务已在运行，正在补起 8770 网页控制台。"))
+            else:
+                self._post(lambda: self._set_console_text(
+                    "正在自动启动…", CYAN, "正在拉起本地服务，通常 2–5 秒。"))
             # 1) 免费题库聚合器（仅 Windows；不支持或启动失败都不阻断主流程）
             if self.tiku_available():
                 self._post(lambda: self.console_detail.configure(
@@ -1273,21 +1439,61 @@ class Wizard(tk.Tk):
 
     def console_stop(self):
         """停止顺序：/shutdown 关主服务 → 关 tikuAdapter → 关网页控制台，
-        最后按端口兜底，防止有残留进程仍占着端口。"""
-        try:
-            urllib.request.urlopen("http://127.0.0.1:%d/shutdown" % self.state["port"], timeout=3).read()
-        except Exception:
-            pass
-        # 免费题库聚合器一起关掉，避免后台残留进程
-        self.stop_tiku_adapter()
-        # 网页控制台是独立进程，不关会一直留在后台
-        self.panel_stop()
-        # 端口兜底：本进程没记到 PID 的残留也一并清掉。
-        # 8060 必须在这里，tikuAdapter 常被另一个控制台窗口/上次双击拉起，
-        # 只 terminate self.tiku_proc 关不掉它。
-        for port in (self.state["port"], PANEL_PORT, TIKU_PORT):
-            self._kill_by_port(port)
-        self.after(800, self.refresh_console)
+        最后按端口兜底，防止有残留进程仍占着端口。
+
+        整段跑在后台线程里：原来串在主线程上，最坏要 45 秒（shutdown 3 + terminate
+        wait 5 + 面板 5 + 三个端口各一次 netstat），等于把窗口焊死几十秒。
+        点击后立刻置灰按钮，停止期间再点直接返回，不会排第二次。
+        """
+        if getattr(self, "_console_stopping", False):
+            return
+        self._console_stopping = True
+        btn = getattr(self, "console_stop_btn", None)
+        if btn is not None and btn.winfo_exists():
+            try:
+                btn.configure(state="disabled")
+            except Exception:
+                pass
+        self._set_console_text("正在停止…", CYAN, "正在关闭 8765 / 8770 / 8060，通常几秒内完成。")
+
+        def work():
+            try:
+                # 服务没在听就别发 /shutdown：那不是"关服务"，是白等一次 2 秒的连接失败
+                if port_listening(self.state["port"]):
+                    try:
+                        urllib.request.urlopen(
+                            "http://127.0.0.1:%d/shutdown" % self.state["port"], timeout=3).read()
+                    except Exception:
+                        pass
+                # 免费题库聚合器一起关掉，避免后台残留进程
+                self.stop_tiku_adapter()
+                # 网页控制台是独立进程，不关会一直留在后台
+                self.panel_stop()
+                # 端口兜底：本进程没记到 PID 的残留也一并清掉。
+                # 8060 必须在这里，tikuAdapter 常被另一个控制台窗口/上次双击拉起，
+                # 只 terminate self.tiku_proc 关不掉它。
+                for port in (self.state["port"], PANEL_PORT, TIKU_PORT):
+                    self._kill_by_port(port)
+            finally:
+                self._post(self._console_stop_done)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _console_stop_done(self):
+        self._console_stopping = False
+        btn = getattr(self, "console_stop_btn", None)
+        if btn is not None and btn.winfo_exists():
+            try:
+                btn.configure(state="normal")
+            except Exception:
+                pass
+        # 先按"已停"落一版，随后后台探测会给出真实结果（万一还有残留进程能立刻翻回来）
+        self._console_state = {"relay_ok": False, "panel_ok": False,
+                               "ts": time.time(), "probed": True}
+        self._render_console()
+        # 刚杀完进程，缓存的「在听」已经过期，不清掉会让界面闪回一次「运行中」
+        _LISTEN_CACHE.clear()
+        self._console_probe_now()
 
     def console_open(self):
         """打开网页控制台：8770 没跑就先起，再打开 8770。

@@ -429,11 +429,13 @@ def _stem_set_conflict(conn, c_stem, opts_j):
     return int(row[0] or 0) > 0
 
 
-def remember(stem, opts, answer, source):
+def remember(stem, opts, answer, source, as_draft=False):
     """写入记忆。
     题库来源：立即可用（题库是人审过的标准答案）。
     模型来源：先落"待复核"草稿，不参与答题；同题再被问到、模型答案与草稿一致
     满 PEND_NEED 次才转正；连续对不上 PEND_CONFLICT_MAX 次判"复核冲突"，永不自转。
+    as_draft=True：题库来源但本轮核不了（尺子没装载/题干定位不到），降级成"待复核"草稿，
+    不直接转正——没核对过的题库答案不该享有"题库核对"的可信度。
     返回值 True 仅表示"这条现在可以被命中"（题库写入，或本次刚好转正）。
     """
     if answer is None or str(answer).strip() in ("", "无法确定"):
@@ -453,6 +455,9 @@ def remember(stem, opts, answer, source):
         # 按字母序存内容，与 recall 的 sorted 输出对齐
         ans_text = "|".join(raw[i] for i in sorted(idxs))
     bank = str(source).startswith("题库")
+    draft_only = bool(as_draft) and bank      # 题库来源但本轮核不了 → 降级草稿
+    if draft_only:
+        bank = False                          # 走草稿口径：verify=待复核，不直接可用
     sig = _ans_sig(answer, ans_text)
     opts_j = json.dumps(c_opts, ensure_ascii=False)
     now = _now()
@@ -493,6 +498,20 @@ def remember(stem, opts, answer, source):
                     (str(answer), ans_text, str(source), now, key))
                 conn.commit()
                 return True
+
+            # ---------- 降级草稿：题库来源但本轮核不了（尺子没装载/定位不到） ----------
+            # 只刷新内容、固定落"待复核"，不给投票权——没核对过的答案不该靠重复出现转正；
+            # 已经有人工/题库/验证定论的行也不许被它覆盖。
+            if draft_only:
+                if v == "人工判系统对" or (v is not None and v != "待复核"):
+                    return False
+                conn.execute(
+                    """UPDATE mem SET answer=?,ans_text=?,source=?,last=?,
+                              verify='待复核',pend_n=1,pend_ans=?,pend_conflict=0,dead=0
+                       WHERE key=?""",
+                    (str(answer), ans_text, str(source), now, sig, key))
+                conn.commit()
+                return "pending"
 
             # ---------- 模型来源：只给"待复核"草稿投票 ----------
             # 其余状态（人工判系统对/重复验证通过/复核冲突/题库核对/题库来源/

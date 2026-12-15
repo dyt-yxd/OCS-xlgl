@@ -4,3 +4,5 @@ Pillow>=10.0.0
 # 可选：sympy 只用于「不定积分」这类题在本机精确验算，不装不影响答题，只是少一项本地加速。
 # 需要时手动装：pip install sympy
 # sympy>=1.12
+
+# 说明：单元测试需要 pytest，不属于运行依赖，CI 中单独安装；本地可执行 pip install pytest。

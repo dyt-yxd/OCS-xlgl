@@ -16,6 +16,16 @@ BREAKER_FAIL_LIMIT = int(os.environ.get("OCS_TIKU_BREAK_FAILS", "3"))
 BREAKER_OPEN_SECONDS = int(os.environ.get("OCS_TIKU_BREAK_SECONDS", "60"))
 
 
+def _notify_open(fails):
+    """熔断打开时发一封旁路通知。notify 是可选模块，延迟导入 + 全吞异常：
+    没配置、没装 apprise、发信失败都不许影响熔断器自己的状态机。"""
+    try:
+        import notify
+        notify.breaker_open(fails=fails, seconds=BREAKER_OPEN_SECONDS)
+    except Exception:
+        pass
+
+
 class TikuBreaker:
     """题库熔断器（closed → open → half-open → closed），进程内线程安全。"""
 
@@ -54,11 +64,13 @@ class TikuBreaker:
                 self._half_open = False
                 self._open_until = time.time() + BREAKER_OPEN_SECONDS
                 print(f"[熔断] 试探仍失败，继续暂停 {BREAKER_OPEN_SECONDS} 秒")
+                _notify_open(self._fails)
                 return
             if self._fails >= BREAKER_FAIL_LIMIT:
                 self._open_until = time.time() + BREAKER_OPEN_SECONDS
                 print(f"[熔断] 题库连续失败 {self._fails} 次，暂停 {BREAKER_OPEN_SECONDS} 秒，"
                       "期间直接走模型")
+                _notify_open(self._fails)
 
     def status(self):
         """供检查脚本/面板展示：(状态名, 剩余秒数, 连续失败数)。"""

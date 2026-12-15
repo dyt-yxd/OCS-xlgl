@@ -739,6 +739,32 @@ def _read_json(path):
         return None
 
 
+def _maybe_notify_batch_done(s, alive):
+    """批跑从"跑着"变成"停了"的那一刻发一封通知（旁路，只在面板进程里做）。
+
+    判据用状态文件里的 ts（跑批每轮都会刷新），同一份 ts 只发一次；
+    重复发信的去重还有 notify 自己的 10 分钟窗口兜底。
+    """
+    global _BATCH_LAST
+    try:
+        ts = s.get("ts")
+        if not ts or alive:
+            return
+        if _BATCH_LAST == ts:
+            return
+        if not (s.get("answers") or 0):
+            return                      # 一次都没答就跑挂了，没有汇总意义
+        _BATCH_LAST = ts
+        import notify                   # 延迟导入：面板不该因为通知模块缺失起不来
+        notify.batch_done(total=int(s.get("answers") or 0), ok=int(s.get("ok") or 0),
+                          seconds=float(s.get("elapsed_min") or 0) * 60.0)
+    except Exception:
+        pass
+
+
+_BATCH_LAST = None
+
+
 def read_batch():
     """跑批状态：数字只从两个状态文件读，面板不自己推算。
 
@@ -755,6 +781,7 @@ def read_batch():
             alive = bool(s.get("running")) and age < 600
         except Exception:
             pass
+    _maybe_notify_batch_done(s, alive)
     return {"alive": alive, "dir": s.get("dir"), "answers": s.get("answers"),
             "ok": s.get("ok"), "bad": s.get("bad"), "rate": s.get("rate"),
             "round": s.get("round"), "pool": s.get("pool"), "until": s.get("until"),

@@ -7,7 +7,7 @@ OCS 智能中转小管家
 - 答案不一致才问言溪，言溪“站队”某模型才采纳；言溪失败/三方不同则退回 FlashX
 - 只自动保存，不自动提交（由 OCS 端 upload=save 控制）
 """
-import json, os, queue, random, re, socket, signal, threading, itertools, urllib.request, time, datetime
+import json, os, queue, random, re, socket, sqlite3, signal, threading, itertools, urllib.request, time, datetime
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from concurrent.futures import ThreadPoolExecutor
@@ -30,6 +30,12 @@ try:
     import rules_config         # 规则外置加载器（可选，失败则只用内置默认表）
 except Exception:
     rules_config = None
+try:
+    # 阅读原文回查（可选）：插件只发题干+选项，阅读题的原文靠本地题库补回来。
+    # 缺题库文件时索引为空，lookup 恒返回 None，行为与没这个模块完全一致。
+    import passage_lookup
+except Exception:
+    passage_lookup = None
 try:
     from math_templates import poisson_letter   # 题型模板（可选）
 except Exception:
@@ -133,27 +139,434 @@ def _bank_ruler_check(stem, opts):
     return m.get(_bank_ruler_key(stem, co))
 
 
+def _bank_exact_answer(stem, options):
+    """题干+选项归一化全等命中题库时，返回该用的答案；否则 None。
+
+    尺子里存的是"正确答案内容"（多选用 | 连接），这里按当前选项顺序还原成字母，
+    对不上（选项文字被改动/缺失）就放弃，绝不给错位答案。
+    判断题返回"对/错"文本（与题库分支口径一致），其余题型返回字母。
+    """
+    if not options or answer_memory is None:
+        return None
+    hit = _bank_ruler_check(stem, options)
+    if not hit:
+        return None
+    try:
+        co = [answer_memory.clean_text(o) for o in options]
+    except Exception:
+        return None
+    letters = []
+    for part in str(hit).split("|"):
+        key = answer_memory.clean_text(part)
+        if key not in co:
+            return None
+        letters.append(chr(65 + co.index(key)))
+    if not letters:
+        return None
+    return "".join(sorted(set(letters)))
+
+
+# ---------- 题库采信分层（2026-12-15） ----------
+# 1) 长文/阅读型（题干 ≥600 字，或命中 _is_eng_reading）不采信题库答案：这类题在题库里
+#    错位率最高，必须靠"原文 + 模型"。日志固定一行 "[题库] 长文题不采信题库答案 key=…"，
+#    便于按题统计长文占比。
+# 2) 非长文题仍题库优先，但按来源分层：多源一致（≥2 源同答案）可以覆盖记忆；
+#    单源只能覆盖"低可信"记忆（待复核/草稿等）。
+# 3) 人工判系统对（answer_memory.HUMAN_VERIFY）永远最高，任何来源都不得覆盖。
+LONG_STEM_CHARS = 600
+_CALIB_LOG = os.path.join(BASE, "采信分歧.jsonl")     # 题库-记忆分歧样本，一行一条
+_BANK_SRC2 = {"map": None, "ans": {}}                # 与尺子答案一致的同键集合（多源判定）
+_RULER_STEMS = {"map": None}                        # 题干 → 出现次数（只为写入日志分档）
+
+
+def _is_long_question(content, stem=None):
+    """长文/阅读型判定：只看这条请求本身，不看题库里那条记录的长度。
+    #296 这类"原文在库里、调用方只发短题干"的题，内容很短 → 走短题干题库优先，不在此列。"""
+    if len(str(content or "")) >= LONG_STEM_CHARS:
+        return True
+    try:
+        return bool(_is_eng_reading(content))
+    except Exception:
+        return False
+
+
+def _bank_refuse_long(stem, opts):
+    """长文题不采信题库：打一行日志（同时给出指纹，便于按题对日志统计），返回指纹。"""
+    key = None
+    try:
+        if stem and opts and answer_memory is not None:
+            key = _bank_ruler_key(stem, [answer_memory.clean_text(o) for o in opts])
+    except Exception:
+        key = None
+    inbank = bool(key and key in _BANK_RULER["map"])
+    print("[题库] 长文题不采信题库答案 key=%s（题干 %d 字，%s）"
+          % ((key or "-")[:12], len(str(stem or "")),
+             "库内有同键也不用" if inbank else "库内无同键"))
+    return key
+
+
+_MEM_VERIFY_CACHE = {"map": {}, "t": 0.0}
+
+
+def _mem_verify_by_stem(stem):
+    """记忆走"高相似"路径命中时，精确键对不上——按归一化题干再找一次 verify。
+    整表 877 行，缓存 60 秒；拿不到就当低可信（宁可让题库覆盖，也不误伤人工钉住的条目
+    的方法见 _mem_verify_text：它先用精确键，命中就用精确值）。"""
+    now = time.time()
+    m = _MEM_VERIFY_CACHE["map"]
+    if now - _MEM_VERIFY_CACHE["t"] > 60 or not m:
+        try:
+            conn = sqlite3.connect("file:%s?mode=ro" % answer_memory.DB_PATH, uri=True)
+            rows = conn.execute("SELECT stem, verify FROM mem WHERE IFNULL(dead,0)=0").fetchall()
+            conn.close()
+            m = {}
+            for s, v in rows:
+                if s:
+                    m[answer_memory.clean_text(_BANK_TAG.sub("", str(s)))] = v
+            _MEM_VERIFY_CACHE["map"] = m
+            _MEM_VERIFY_CACHE["t"] = now
+        except Exception:
+            return None
+    return m.get(answer_memory.clean_text(_BANK_TAG.sub("", str(stem or ""))))
+
+
+def _mem_verify_text(stem, opts):
+    """只读一次记忆行的 verify 文本；精确键没有就按题干再找；都找不到返回 None。"""
+    if answer_memory is None:
+        return None
+    try:
+        key = answer_memory.fingerprint(stem, opts)[0]
+        conn = sqlite3.connect("file:%s?mode=ro" % answer_memory.DB_PATH, uri=True)
+        row = conn.execute("SELECT verify FROM mem WHERE key=?", (key,)).fetchone()
+        conn.close()
+        if row:
+            return row[0]
+    except Exception:
+        pass
+    try:
+        return _mem_verify_by_stem(stem)
+    except Exception:
+        return None
+
+
+def _mem_trust_level(verify):
+    """记忆可信度分档：human（人工钉住）> high（重复/交叉验证）> bank（题库核对/题库来源）
+    > normal（待复核/草稿等）。"""
+    v = str(verify or "")
+    if answer_memory is not None and v.startswith(answer_memory.HUMAN_VERIFY):
+        return "human"
+    if v.startswith("重复验证通过") or v.startswith("交叉验证通过"):
+        return "high"
+    if v.startswith("题库"):
+        return "bank"
+    return "normal"
+
+
+def _allow_bank_override(mem_verify, src_count, conflict=False):
+    """题库能不能覆盖记忆（2026-12-15 第二版，两道闸）：
+
+    1) 同键多源答案不一致 → 弃权，谁也别盖谁（题库自己都没统一口径）；
+    2) 人工判系统对 → 任何来源、任意源数都不覆盖；
+    3) 单源（1 源）→ 不得覆盖 题库核对/题库来源/重复验证通过/交叉验证通过，只放行低可信；
+    4) 多源一致（≥2 源）→ 可覆盖除人工判系统对以外的记忆。
+    """
+    if conflict:
+        return False
+    lvl = _mem_trust_level(mem_verify)
+    if lvl == "human":
+        return False
+    if int(src_count or 1) >= 2:
+        return True
+    return lvl == "normal"
+
+
+def _bank_answer_set(stem, opts):
+    """该题各来源给出的答案集（去重后的内容串）。>1 个即"同键多源答案不一致"。"""
+    try:
+        key = _bank_ruler_key(stem, [answer_memory.clean_text(o) for o in opts])
+    except Exception:
+        return []
+    s = set()
+    want = _BANK_RULER["map"].get(key)
+    if want:
+        s.add(want)
+    _bank_src2_map()                      # 顺带把 tiku 侧答案集装好
+    for a in (_BANK_SRC2.get("ans") or {}).get(key, ()):
+        s.add(a)
+    return sorted(x for x in s if x)
+
+
+def _log_calib(key, bank, mem, final, src_count, verify, why, answer_set=None, decision=""):
+    """采信分歧样本落 jsonl：日后判断"题库值不值得信"就看这份。
+
+    字段：key / 原答案（记忆）/ 新答案（题库）/ 原 verify / 源数 / 答案集 / 决策 / why
+    决策取 override（题库盖记忆）、keep（保留记忆）、abstain（多源冲突弃权）。
+    """
+    try:
+        rec = {"t": time.strftime("%Y-%m-%d %H:%M:%S"), "key": key,
+               "mem_ans": mem, "bank_ans": bank, "final": final,
+               "mem_verify": verify, "src": src_count,
+               "answer_set": list(answer_set or []),
+               "decision": decision or why, "why": why}
+        with open(_CALIB_LOG, "a", encoding="utf-8") as f:
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    except Exception:
+        pass
+
+
+def _bank_src2_map():
+    """tiku.db 里与尺子答案完全一致的同键集合，用来区分"多源一致"和"单源"。
+    干净装机没有 tiku.db → 空表 → 一律按单源处理：保守，但不会因此答错。"""
+    if _BANK_SRC2["map"] is not None:
+        return _BANK_SRC2["map"]
+    m = set()
+    ansmap = {}                            # 同键各来源给的答案集合（判"多源不一致"用）
+    try:
+        if answer_memory is None or passage_lookup is None:
+            raise RuntimeError("answer_memory/passage_lookup 不可用")
+        p = os.path.join(BASE, "..", "题库", "tikuAdapter", "tiku.db")
+        if os.path.isfile(p):
+            conn = sqlite3.connect("file:%s?mode=ro" % p, uri=True)
+            rows = conn.execute("SELECT question, options, answer FROM tiku").fetchall()
+            conn.close()
+            for q, op, ans in rows:
+                try:
+                    opts = json.loads(op or "[]")
+                    answers = json.loads(ans or "[]")
+                except Exception:
+                    continue
+                if not isinstance(opts, list) or len(opts) < 2 or not answers:
+                    continue
+                _pg, stem = passage_lookup._split_passage(q)
+                stem = stem or q
+                co = [answer_memory.clean_text(o) for o in opts]
+                key = _bank_ruler_key(stem, co)
+                val = "|".join(sorted(answer_memory.clean_text(a) for a in answers))
+                ansmap.setdefault(key, set()).add(val)
+                if _BANK_RULER["map"].get(key) == val:
+                    m.add(key)
+    except Exception as e:
+        print("[题库] 源数索引不可用（按单源处理）:", e)
+    _BANK_SRC2["map"] = m
+    _BANK_SRC2["ans"] = ansmap
+    return m
+
+
+def _bank_src_count(stem, opts):
+    """该题的题库来源数：1=只有本地尺子；2=尺子与 tiku.db 答案一致（多源）。"""
+    try:
+        key = _bank_ruler_key(stem, [answer_memory.clean_text(o) for o in opts])
+    except Exception:
+        return 1
+    return 2 if key in _bank_src2_map() else 1
+
+
+def _answer_content(answer, opts):
+    """把"字母答案"翻成选项内容（多选按字母序用 | 连接，与 remember 存 ans_text 的口径一致）；
+    不是字母就原样返回。"""
+    a = str(answer or "").strip().upper()
+    if not opts or not a or not all("A" <= ch <= "Z" for ch in a):
+        return str(answer or "")
+    le = "ABCDEFGH"
+    idxs = [le.index(ch) for ch in a if ch in le]
+    if len(idxs) != len(a) or any(i >= len(opts) for i in idxs):
+        return str(answer or "")
+    return "|".join(str(opts[i]).strip() for i in sorted(idxs))
+
+
+def _ruler_stem_index():
+    """题干归一化 → 该题干在尺子里出现几次。只用来给"查不到/选项集不一致"两类日志分档，
+    不参与判定。开发机读全科 jsonl；干净装机没这个文件 → 空表，一律按"查不到"记。"""
+    if _RULER_STEMS["map"] is not None:
+        return _RULER_STEMS["map"]
+    idx = {}
+    cands = [os.path.join(BASE, "..", "测试", "OCS大批量测试", "学科题库", "_全科_全部.jsonl"),
+             os.path.join(BASE, "..", "..", "测试", "OCS大批量测试", "学科题库", "_全科_全部.jsonl")]
+    for p in cands:
+        if not os.path.isfile(p):
+            continue
+        try:
+            with open(p, "r", encoding="utf-8") as f:
+                for line in f:
+                    try:
+                        it = json.loads(line)
+                    except Exception:
+                        continue
+                    s = _bank_stem_norm(it.get("stem"))
+                    if s:
+                        idx[s] = idx.get(s, 0) + 1
+        except Exception as e:
+            print("[写入] 题干索引读取失败:", e)
+        break
+    _RULER_STEMS["map"] = idx
+    return idx
+
+
+def _write_admit(source, stem, opts, answer):
+    """题库来源写入前的准入判定（2026-12-15）。返回三态：
+
+        "write"  照常写，题库来源落 verify=题库核对
+        "draft"  降级写：尺子没装载 / 题干在尺子里定位不到 / 选项集不同 → 落 verify=待复核，
+                 不直接转正（见 answer_memory.remember(as_draft=True)）
+        "reject" 尺子能定位且答案不一致 → 拒写
+
+    只在"题库来源"这条路上生效；模型来源（模型一致/单模型等）完全不受影响。
+    """
+    if not str(source or "").startswith("题库"):
+        return "write"
+    if answer_memory is None or not opts:
+        return "write"
+    try:
+        co = [answer_memory.clean_text(o) for o in opts]
+        key = _bank_ruler_key(stem, co)
+        cand = _answer_content(answer, opts)
+        if not _BANK_RULER["map"]:
+            # 尺子没装载（干净装机/缺文件）：核不了就别冒充"人审过的答案"
+            print("[写入] 尺子未装载/未定位，题库来源降级为待复核 key=%s source=%s 待写=%r"
+                  % (key[:12], source, cand))
+            return "draft"
+        want = _BANK_RULER["map"].get(key)
+        if want is None:
+            n = (_ruler_stem_index() or {}).get(_bank_stem_norm(stem), 0)
+            print("[写入] 尺子未装载/未定位，题库来源降级为待复核 key=%s source=%s 待写=%r（%s）"
+                  % (key[:12], source, cand,
+                     "题干在尺子里但选项集不同" if n else "尺子查不到该题"))
+            return "draft"
+        if not cand or answer_memory.clean_text(cand) != answer_memory.clean_text(want):
+            print("[写入] 拒写：与尺子答案不一致 key=%s 待写=%r 尺子=%r" % (key[:12], cand, want))
+            return "reject"
+        return "write"
+    except Exception as e:
+        print("[写入] 准入校验异常，降级为待复核:", e)
+        return "draft"
+
+
+# ---------- 旁路运维通知（#283，只报不办） ----------
+# notify 是可选模块：延迟导入 + 全吞异常。没配置 URL、没装 apprise、发信超时……
+# 一律返回 False，答题链路连一行都不许多等。四个触发点 + 阅读超时降级都从这里走。
+_NOTIFY_EVENT = {"pool_exhausted": "pool_exhausted", "breaker_open": "breaker_open",
+                 "balance_low": "balance_low", "batch_done": "batch_done",
+                 "circuit_open": "breaker_open", "low_balance": "balance_low"}
+
+
+def _notify(event, **kw):
+    """发一条旁路通知。返回 True/False，永不抛。"""
+    try:
+        import notify as _nt
+        name = _NOTIFY_EVENT.get(event, event)
+        fn = getattr(_nt, name, None) if name in _NOTIFY_EVENT.values() else None
+        if callable(fn):
+            return bool(fn(**kw))
+        return bool(_nt.notify(name, **kw))
+    except Exception:
+        return False
+
+
+def _notify_pool_exhausted(remain=0):
+    """本地题库这条来源整体不可用时报警：后续全部走模型兜底，成本与准确率都会变。"""
+    return _notify("pool_exhausted", pool_name="本地题库尺子", remain=remain)
+
+
+def _stems_from_items(items):
+    """题干归一化 → 出现次数。干净装机没有 jsonl，但 bank_ruler.json 里有题干，
+    于是"查不到 / 选项集不同"这两类写入日志在装好的机器上也能分得清。"""
+    idx = {}
+    for it in items:
+        try:
+            s = _bank_stem_norm(it.get("stem"))
+        except Exception:
+            s = ""
+        if s:
+            idx[s] = idx.get(s, 0) + 1
+    return idx
+
+
+def _bank_map_from_items(items):
+    """bank_ruler.json / jsonl 的条目 → {指纹: 正确答案内容}。
+    opts 已按原键排序、answer 已对齐到该顺序，这里只做内容拼接。"""
+    m = {}
+    for it in items:
+        try:
+            st = it.get("stem")
+            co = [answer_memory.clean_text(o) for o in (it.get("opts") or [])]
+            an = str(it.get("answer") or "").strip().upper()
+            idx = sorted({ord(c) - 65 for c in an if "A" <= c <= "Z"})
+            if not st or not co or not idx or any(i >= len(co) for i in idx):
+                continue
+            m[_bank_ruler_key(st, co)] = "|".join(sorted(co[i] for i in idx))
+        except Exception:
+            continue
+    return m
+
+
 def _bank_ruler_load():
     """装载尺子索引。返回条目数；0 表示未找到/不可用。
-    优先用完整题库（开发机），没有就用随包发的指纹尺子 _尺子.json（生产包）。"""
+
+    装载顺序（2026-12-15 起）：
+      1) 包内 bank_ruler.json —— 随包发行，干净装机也有题库能力（stem/opts/answer，约 270KB）
+      2) tikuAdapter 生成物 —— 题库目录里同格式的 bank_ruler.json，或历史指纹尺子 _尺子.json
+      3) 学科题库 jsonl —— 只在开发机存在
+    三者都没有 → 尺子空：题库不命中、题库来源写入降级为待复核，行为与没这功能一致。
+    任何一步失败只打一行日志，绝不影响启动。
+    """
     if answer_memory is None:
         return 0
-    # 1) 随包发行的指纹尺子：{指纹: 正确答案内容}，100KB 级别，通用包里就靠它
-    compact = os.path.join(BASE, "_尺子.json")
-    if os.path.isfile(compact):
+    # 1) 包内 bank_ruler.json
+    pkg = os.path.join(BASE, "bank_ruler.json")
+    why = ""                      # 主尺子没能用上的原因，回退日志里带出来
+    if os.path.isfile(pkg):
+        t0 = time.time()
         try:
-            with open(compact, "r", encoding="utf-8") as f:
+            with open(pkg, "r", encoding="utf-8") as f:
                 d = json.load(f)
-            m = d.get("m") or {}
+            items = d.get("items") or []
+            m = _bank_map_from_items(items)
+            if m:
+                _BANK_RULER["map"] = m
+                _BANK_RULER["src"] = pkg + " (v%s / %d 条)" % (d.get("v", "?"), d.get("n", len(items)))
+                _RULER_STEMS["map"] = _stems_from_items(items)
+                answer_memory.set_bank_check(_bank_ruler_check)
+                print("[尺子] 包内 bank_ruler.json 已装载 %d 条，用时 %d ms ← %s"
+                      % (len(m), (time.time() - t0) * 1000, os.path.basename(pkg)))
+                return len(m)
+            why = "bank_ruler.json 里没有可用条目"
+        except Exception as e:
+            # 截断的 JSON / 权限问题都走这条：只报一句，继续找下一个来源
+            why = "bank_ruler.json 读取失败（%s）" % type(e).__name__
+            print("[尺子] %s，回退下一来源" % why)
+    else:
+        why = "包内没有 bank_ruler.json"
+    # 2) tikuAdapter 生成物：装了免费题库的机器会有同格式产物；再退历史指纹尺子
+    for gen in (os.path.join(BASE, "..", "题库", "tikuAdapter", "bank_ruler.json"),
+                os.path.join(BASE, "_尺子.json")):
+        if not os.path.isfile(gen):
+            continue
+        t0 = time.time()
+        try:
+            with open(gen, "r", encoding="utf-8") as f:
+                d = json.load(f)
+            if d.get("items"):
+                m = _bank_map_from_items(d["items"])
+            else:                       # 指纹尺子：{指纹: 答案内容}
+                m = d.get("m") or {}
             if isinstance(m, dict) and m:
                 _BANK_RULER["map"] = m
-                _BANK_RULER["src"] = compact + " (v%s)" % d.get("v", "?")
+                _BANK_RULER["src"] = gen + " (v%s)" % d.get("v", "?")
+                if d.get("items"):
+                    _RULER_STEMS["map"] = _stems_from_items(d["items"])
                 answer_memory.set_bank_check(_bank_ruler_check)
-                print("[尺子] 指纹尺子已装载 %d 条 ← %s" % (len(m), os.path.basename(compact)))
+                bn = os.path.basename(gen)
+                if bn == "_尺子.json":
+                    # 固定格式，便于 grep：主尺子缺/坏时回退到指纹表
+                    print("[尺子] 回退到 _尺子.json，%d 条（%s，用时 %d ms）"
+                          % (len(m), why or "未使用主尺子", (time.time() - t0) * 1000))
+                else:
+                    print("[尺子] 回退到 %s，%d 条（%s，用时 %d ms）"
+                          % (bn, len(m), why or "未使用主尺子", (time.time() - t0) * 1000))
                 return len(m)
         except Exception as e:
-            print("[尺子] 指纹尺子读取失败，回退完整题库:", e)
-    # 2) 完整题库（开发机才有）
+            print("[尺子] %s 也读取失败，回退下一来源: %s" % (os.path.basename(gen), e))
+    # 3) 完整题库（开发机才有）
     cands = [os.path.join(BASE, "_题库尺子.jsonl"),
              os.path.join(BASE, "..", "测试", "OCS大批量测试", "学科题库", "_全科_全部.jsonl"),
              os.path.join(BASE, "..", "..", "测试", "OCS大批量测试", "学科题库", "_全科_全部.jsonl")]
@@ -201,6 +614,7 @@ def _bank_ruler_load():
             print("[尺子] 题库已装载 %d 条 ← %s" % (len(m), p))
             return len(m)
     print("[尺子] 未找到题库文件，转正校验关闭（答题不受影响）")
+    _notify_pool_exhausted(0)
     return 0
 
 
@@ -208,6 +622,32 @@ try:
     _bank_ruler_load()
 except Exception as _e:
     print("[尺子] 装载异常(忽略):", _e)
+
+
+def _notify_balance_if_low():
+    """启动时用 zhipu_balance.txt 里最近一次同步的余额做一次阈值检查。
+    只在启动时看一次：余额是别人（balance_sync）写的快照，链路里不去读文件。"""
+    try:
+        p = os.path.join(BASE, "zhipu_balance.txt")
+        if not os.path.isfile(p):
+            return False
+        with open(p, "r", encoding="utf-8", errors="replace") as f:
+            first = (f.readline() or "").strip()
+        money = float(re.sub(r"[^0-9.]", "", first) or 0)
+        import notify as _nt
+        thr = float(_nt.load_config().get("balance_threshold") or _nt.DEFAULT_BALANCE)
+        if money < thr:
+            print("[通知] 余额 %s 元低于阈值 %s 元，发一封提醒" % (money, thr))
+            return _notify("balance_low", balance=money, threshold=thr)
+    except Exception:
+        return False
+    return False
+
+
+try:
+    _notify_balance_if_low()
+except Exception:
+    pass
 
 ZHIPU_URL = "https://open.bigmodel.cn/api/paas/v4/chat/completions"
 YANXI_URL = "https://tk.enncy.cn/query"
@@ -1694,6 +2134,66 @@ def _is_eng_reading(content):
     return len(re.findall(r"[a-zA-Z]", q)) >= 120
 
 
+# 阅读题墙钟预算：主流程（双模型 + 复核投票）在长原文上可能跑到 20 秒以上，
+# 用户侧等不起。给阅读题一个默认 20 秒的硬预算（OCS_READING_TIMEOUT 可改，0=关闭），
+# 超时就降级成单模型快答并带 uncertain 标记，绝不无限等。
+READING_TIMEOUT = float(os.environ.get("OCS_READING_TIMEOUT", "20") or 0)
+
+
+def _is_reading_now(content):
+    """当前这次请求算不算"阅读题"：内容足够长且英文占比够（与题库守卫同口径）。"""
+    return len(content) >= 600 and _is_eng_reading(content)
+
+
+def _decide_with_timeout(content, qtype, timeout):
+    """在子线程里跑 decide 并限时；超时返回 None（调用方走降级），异常原样抛出。"""
+    box = {}
+
+    def _run():
+        # 子线程不继承主线程的单题预算，这里重新起一份，避免内部模型调用无上限
+        try:
+            budget_start(timeout)
+        except Exception:
+            pass
+        try:
+            box["v"] = decide(content, qtype)
+        except Exception as e:            # noqa: BLE001 —— 原样带回主线程
+            box["e"] = e
+        finally:
+            try:
+                budget_clear()
+            except Exception:
+                pass
+
+    th = threading.Thread(target=_run, daemon=True)
+    th.start()
+    th.join(timeout)
+    if th.is_alive():
+        return None
+    if "e" in box:
+        raise box["e"]
+    return box.get("v")
+
+
+def _fast_reading_answer(content, options):
+    """超时降级用：单模型快答一次（不再双模型、不再投票），拿不到就返回保守的 A。"""
+    prompt = build_reading_cot(content) if _is_reading_passage(content) else content
+    raw = None
+    try:
+        raw = _provider_answer("zhipu_flash", prompt)
+    except Exception as e:
+        print("[阅读] 降级快答失败:", e)
+    valid = {chr(65 + i) for i in range(len(options or []))} or set("ABCD")
+    ans = None
+    if raw:
+        try:
+            ans = _clean_choice(raw, valid)
+        except Exception:
+            ans = None
+        ans = ans or _unwrap_scalar(raw)
+    return ans or "A"
+
+
 def _code_blank_mode(content):
     """编程填空分两种模式：
     full=题目要求"编写程序"写完整程序；skeleton=给了程序骨架/含空位的代码，只需补全空位。
@@ -1878,6 +2378,15 @@ _IMG_REF_RE = re.compile(r"如图|见图|下图|上图|图示|图中|附图|图\
 _IMG_DATA_RE = re.compile(r"<img|data:image|https?://\S*\.(?:png|jpe?g|gif|bmp|webp)", re.I)
 _OCR_SPLIT_RE = re.compile(r"\b[A-Z]{2,}\s+[A-Z]{2,}\b")
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]")
+# 判断题的答题占位符："（ ）""(  )""（　）"——本来就是残缺的括号，不是 OCR 吃掉半边。
+_PLACEHOLDER_RE = re.compile(r"[（(][\s\u3000]*[）)]")
+
+
+def _is_judge_q(qtype, content):
+    """是不是判断题。题型来自请求的 qtype（payload 的 model/type，与入口注入【判断题】同源），
+    或题干里已有【判断题】标签——两处口径原来散在各个分支里，统一到这里，
+    避免各写一份字符串判断后慢慢长歪。"""
+    return str(qtype or "").strip().lower() == "judge" or "【判断题】" in str(content or "")
 
 
 def stem_health(content, qtype=""):
@@ -1910,10 +2419,15 @@ def stem_health(content, qtype=""):
         # 截断：括号不配对（OCR 吃掉半边括号的典型特征）。
         # 只在"以中文为主"的题干上判——英文阅读材料正文本来就用括号，而且常带一句
         # 中文引导语（"阅读下面短文…"），只看有没有中文会把整类阅读题误判掉。
+        # 判断题例外：它本来就靠"（ ）"占位让人打勾，先把占位符摘掉再数括号，
+        # 否则每道正常的判断题都会被判成截断、永远写不进记忆（第 3 段实测）。
+        # 只放宽这一种题型，单选/多选/填空的括号口径完全不变。
+        _bracket_src = _PLACEHOLDER_RE.sub("", raw) if _is_judge_q(qtype, c) else raw
         _cjk_n = len(_CJK_RE.findall(raw))
         _cjk_ratio = _cjk_n / max(len(re.sub(r"\s+", "", raw)), 1)
         if _cjk_n >= 4 and _cjk_ratio >= 0.3 and (
-                raw.count("（") != raw.count("）") or raw.count("(") != raw.count(")")):
+                _bracket_src.count("（") != _bracket_src.count("）")
+                or _bracket_src.count("(") != _bracket_src.count(")")):
             flags.append("bracket_unbalanced")
 
         # 页脚、"得分/评卷人"这类评卷痕迹混进题干
@@ -2169,18 +2683,32 @@ def decide(content, qtype):
                 audit_hit(content, _eans, "本地扩展")
                 return _eans, "本地扩展"
 
+    # 第零步：题库精确键优先（题干+选项归一化全等）。
+    # 长文/阅读型例外：这类题在题库里错位率最高，一律不采信，只打一行日志后走原文+模型。
+    # 注意 #296 不在此列——它题干短、原文在库里，按短题干题库优先处理。
+    _stem0, options = _extract_options(content)
+    _long_q = _is_long_question(content, _stem0)
+    if _long_q:
+        _bank_refuse_long(_stem0, options)
+    _exact = None if _long_q else (_bank_exact_answer(_stem0, options) if options else None)
+    if _exact:
+        print(f"[题库] 精确键命中（题干+选项归一化全等），直接采用题库答案 {_exact}")
+        if "【判断题】" in content:
+            _exact = _normalize_judge(_exact) or _exact
+        return _exact, "题库·精确键"
+
     # 第一步：先问免费题库（tikuAdapter 聚合多个题库），搜到原题标准答案直接用
     math = is_math(content)
-    _stem0, options = _extract_options(content)
     # 纯数值数学题（选项全是数字）跳过题库：动态数字在题库里几乎只有相似题、易错位，
     # 而模型对数值比较/计算可靠；其余题型仍坚持题库优先
     # 英语长阅读同样跳过题库：题库在长文题上错位严重（命中 77 道仅对 30），模型实测 94%
+    # 注意：这里挡的只是"拿长文本去相似/模糊匹配"，精确键命中已在上面先返回
     if ((math and _all_numeric_options(options)) or ("【多选题】" in content)
             or _is_eng_reading(content)):
         if "【多选题】" in content:
             print("[题库] 多选题统一走模型逐选项推理，避免题库部分答案合法但漏选")
         elif _is_eng_reading(content):
-            print("[题库] 英语长阅读，跳过题库直接走模型（题库长文错位率高）")
+            pass        # 长文题拒绝采信的那一行日志已在第零步统一打过，这里不重复
         else:
             print("[题库] 纯数值数学题，跳过题库直接走模型分步推理")
     else:
@@ -2623,21 +3151,128 @@ class Handler(BaseHTTPRequestHandler):
                 return
             budget_start()
             _mem_stem, _mem_opts = _extract_options(content)
+            _uncertain = None
+            _content_decide = content
             # 入口体检：缺图 / OCR 切碎 / 截断 / 选项缺失。不阻断作答，只拦"写记忆"。
             _health = stem_health(content, qtype)
             if not _health["ok"]:
                 print("[完整性] 标记=%s，本题不写记忆（仍照常作答）" % _health["reason"])
             try:
                 _mem_hit = None
+                _uncertain = None
+                _content_decide = content
                 if answer_memory is not None:
                     try:
                         _mem_hit = answer_memory.recall(_mem_stem, _mem_opts)
                     except Exception as e:
                         print("[记忆] 查询失败:", e)
+                _exact = None
+                _long_q = _is_long_question(content, _mem_stem)
+                if _mem_hit is None and _long_q:
+                    # 长文/阅读型：入口处就不采信题库，交给 decide 走原文+模型
+                    # （拒绝采信的那一行日志由 decide 统一打，避免同一题打两行）
+                    pass
+                elif _mem_hit is None:
+                    # 短题干题库精确键优先：题干+选项归一化键全等就直接用题库答案
+                    # （#296 走的就是这条路：题干短、原文在库里，不因"能查出原文"而改判）
+                    try:
+                        _exact = _bank_exact_answer(_mem_stem, _mem_opts)
+                    except Exception as e:
+                        _exact = None
+                        print("[题库] 精确键查询失败:", e)
+                    if _exact:
+                        if _is_judge_q(qtype, content):
+                            _exact = _normalize_judge(_exact) or _exact
+                        print("[题库] 精确键命中，直接用题库答案 %s（不调模型）" % _exact)
+                if _mem_hit is None and _exact is None and passage_lookup is not None:
+                    # 阅读原文回查：三道闸（题干全等 / 选项集一致 / 原文唯一）全过才拼，
+                    # 只影响送给模型的文本，记忆键仍用原始 _mem_stem/_mem_opts，不污染指纹。
+                    try:
+                        _pg = passage_lookup.lookup(_mem_stem, _mem_opts)
+                    except Exception as e:
+                        _pg = None
+                        print("[阅读] 回查异常:", e)
+                    if _pg:
+                        if _pg[:80] in content:
+                            print("[阅读] 调用方已带原文，不重复拼接")
+                        else:
+                            _content_decide = passage_lookup.splice_into(content, _pg)
+                            print("[阅读] 回查命中原文 %d 字符，已拼入请求" % len(_pg))
+                    elif (passage_lookup.looks_like_reading(_mem_stem)
+                          and len(content) < 600):
+                        # 阅读型但原文既没带、也查不到：照常作答，但标出来让调用方自己判断
+                        _uncertain = "阅读型题目未携带原文，本地题库未查到唯一原文"
+                        print("[阅读] 本题阅读型、无原文、已标注")
                 if _mem_hit is not None:
-                    answer, source = _mem_hit, "本地记忆"
+                    # 记忆与题库精确键分歧：按来源分层采信（2026-12-15）
+                    #   人工判系统对 → 永不被覆盖
+                    #   多源一致（≥2 源）→ 可覆盖记忆
+                    #   单源 → 只能覆盖低可信记忆（待复核/草稿），高可信（重复/交叉验证）保留
+                    _bk = None
+                    if not _long_q:
+                        try:
+                            _bk = _bank_exact_answer(_mem_stem, _mem_opts)
+                        except Exception:
+                            _bk = None
+                    if _bk and _is_judge_q(qtype, content):
+                        _bk = _normalize_judge(_bk) or _bk
+                    if _bk and str(_bk).strip().upper() != str(_mem_hit).strip().upper():
+                        _verify = _mem_verify_text(_mem_stem, _mem_opts)
+                        _src = _bank_src_count(_mem_stem, _mem_opts)
+                        _aset = _bank_answer_set(_mem_stem, _mem_opts)
+                        _conflict = len(_aset) > 1
+                        _key = _bank_ruler_key(
+                            _mem_stem, [answer_memory.clean_text(o) for o in _mem_opts]
+                        ) if (answer_memory and _mem_opts) else None
+                        if _conflict:
+                            # 第一道闸：同键多源答案不一致 → 弃权，谁也别盖谁
+                            print("[采信] key=%s 同键多源答案不一致（%s），弃权（保留记忆）：%s"
+                                  % ((_key or "-")[:12], "/".join(_aset), _mem_hit))
+                            _log_calib(_key, _bk, _mem_hit, _mem_hit, _src, _verify,
+                                       "abstain_multi_source_conflict", _aset, "abstain")
+                            answer, source = _mem_hit, "本地记忆"
+                        elif _allow_bank_override(_verify, _src, _conflict):
+                            print("[采信] key=%s 原来源=本地记忆(%s，%s) → 新来源=题库·精确键(%d源)，"
+                                  "覆盖记忆=是：%s → %s"
+                                  % ((_key or "-")[:12], _mem_hit, _verify or "无verify", _src,
+                                     _mem_hit, _bk))
+                            _log_calib(_key, _bk, _mem_hit, _bk, _src, _verify,
+                                       "bank_override", _aset, "override")
+                            answer, source = _bk, "题库·精确键"
+                        else:
+                            _lvl = _mem_trust_level(_verify)
+                            _why = ("keep_mem_human" if _lvl == "human"
+                                    else "keep_mem_bank_single_src" if _lvl == "bank"
+                                    else "keep_mem_high_single_src")
+                            print("[采信] key=%s 原来源=本地记忆(%s，%s) ＋ 题库·精确键(%d源，%s)，"
+                                  "覆盖记忆=否（保留记忆）：%s"
+                                  % ((_key or "-")[:12], _mem_hit, _verify or "无verify", _src, _bk,
+                                     _mem_hit))
+                            _log_calib(_key, _bk, _mem_hit, _mem_hit, _src, _verify, _why, _aset, "keep")
+                            answer, source = _mem_hit, "本地记忆"
+                    else:
+                        answer, source = _mem_hit, "本地记忆"
+                elif _exact is not None:
+                    answer, source = _exact, "题库·精确键"
+                elif READING_TIMEOUT > 0 and _is_reading_now(_content_decide):
+                    # 阅读题限时：双模型+复核投票在长原文上可能拖到 20 秒开外，
+                    # 超时立刻降级单模型快答并带 uncertain，不让调用方一直等
+                    _r = _decide_with_timeout(_content_decide, qtype, READING_TIMEOUT)
+                    if _r is None:
+                        answer = _fast_reading_answer(_content_decide, _mem_opts)
+                        source = "模型·超时降级"
+                        _uncertain = ("阅读题作答超过 %.0f 秒，已降级为单模型快答（不保证正确）"
+                                      % READING_TIMEOUT)
+                        print("[阅读] 超时降级：%.0fs 预算用尽，单模型快答 = %s"
+                              % (READING_TIMEOUT, answer))
+                        # 旁路通知：降级意味着这道阅读题的答案不可靠，值得记一笔
+                        _notify("timeout_degraded", subject="阅读题超时降级",
+                                body="阅读题作答超过 %.0f 秒，已降级为单模型快答并带 uncertain，答案不保证正确。"
+                                     % READING_TIMEOUT)
+                    else:
+                        answer, source = _r
                 else:
-                    answer, source = decide(content, qtype)
+                    answer, source = decide(_content_decide, qtype)
                     # 错题本：系统未答出（空串或“无法确定”）时收录，供后续复习
                     try:
                         if (not answer) or str(answer).strip() == "无法确定":
@@ -2658,7 +3293,12 @@ class Handler(BaseHTTPRequestHandler):
                                 _mem_skip = True
                                 print("[记忆] 跳过写入：题干不完整（%s）" % _health["reason"])
                             if not _mem_skip:
-                                _mem_ret = answer_memory.remember(_mem_stem, _mem_opts, answer, source)
+                                # 写侧准入：题库来源的答案必须与尺子一致；
+                                # 核不了（尺子未装载/定位不到）就降级成"待复核"，不冒充人审答案
+                                _admit = _write_admit(source, _mem_stem, _mem_opts, answer)
+                                _mem_ret = (False if _admit == "reject" else
+                                            answer_memory.remember(_mem_stem, _mem_opts, answer,
+                                                                   source, as_draft=(_admit == "draft")))
                                 if _mem_ret is True:
                                     print("[记忆] 已保存可用, 来源:", source)
                                 elif _mem_ret == "pending":
@@ -2711,6 +3351,11 @@ class Handler(BaseHTTPRequestHandler):
             elif "【多选题】" in content and re.fullmatch(r"[A-Ha-h]{2,}", str(answer).strip()):
                 answer = "#".join(str(answer).strip().upper())
             resp = {"choices": [{"index": 0, "message": {"role": "assistant", "content": answer}}]}
+            if _uncertain:
+                # 只新增可选字段：answer 与已有字段的结构/类型都不动，OCS 照旧取
+                # choices[0].message.content；会看标记的调用方可以据此提示"补原文"。
+                resp["uncertain"] = True
+                resp["uncertain_reason"] = _uncertain
             if not _health["ok"]:
                 # 显式标记：告诉调用方"这题输入不完整，答案可信度低，需人工确认"。
                 # 只加字段、不改 answer，OCS 仍按 choices[0].message.content 取值。

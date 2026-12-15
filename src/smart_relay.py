@@ -708,6 +708,8 @@ def _save_notify_state(d):
     except Exception as e:
         print("[通知] 状态文件写入失败(忽略):", e)
         return False
+
+
 try:
     _notify_balance_if_low()
 except Exception:
@@ -898,7 +900,7 @@ def _audit_worker():
             if verdict.startswith("疑似"):
                 with _audit_lock:
                     audit_stats["diff"] += 1
-                # 错题本：对照发现疑似答错，收录待复习
+                # 错题本：对照发现疑似答错，收录进待裁决队列
                 try:
                     WRONG_BOOK.add(content, given=answer,
                                    reason="疑似答错", source=source)
@@ -3337,11 +3339,14 @@ class Handler(BaseHTTPRequestHandler):
                         answer, source = _r
                 else:
                     answer, source = decide(_content_decide, qtype)
-                    # 错题本：系统未答出（空串或“无法确定”）时收录，供后续复习
+                    # 错题本：系统未答出（空串或“无法确定”）时收录，供后续裁决
+                    # stem/opts 一并存下：订正时要拿它们去 answer_memory 定 key，
+                    # 比事后从题面文本反解析可靠（题面里常有 "A、B 相互独立" 这种干扰）
                     try:
                         if (not answer) or str(answer).strip() == "无法确定":
                             WRONG_BOOK.add(content, given=str(answer or ""),
-                                           reason="未答出", source=source)
+                                           reason="未答出", source=source,
+                                           stem=_mem_stem, opts=_mem_opts)
                     except Exception:
                         pass
                     if answer_memory is not None:

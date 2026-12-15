@@ -4,7 +4,7 @@
 <link rel="icon" href="data:,">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>错题本 · OCS 小管家</title>
+<title>错题本 · 待裁决疑点 · OCS 小管家</title>
 <style>
   /* ===== 令牌 · 三层（与 console / show 同一套） ===== */
 
@@ -24,7 +24,6 @@
     --raw-accent:#186c91; --raw-accent-2:#6d44a7;
     --raw-ok:#3caa6a; --raw-bad:#aa3c45;
     --raw-light:rgba(24,108,145,.07); --raw-shadow-lg:0 20px 50px rgba(18,22,30,.14);
-    /* porcelain 的 ok 绿比主文字浅，混得越多越浅；60% 才过 4.5 */
     --ok-ink:color-mix(in srgb,var(--ok) 60%,var(--text));
   }
   body[data-theme="magma"]{
@@ -62,7 +61,6 @@
     --e1:0 0 0 1px var(--line), 0 1px 2px rgba(0,0,0,.18);
     --e2:0 0 0 1px var(--line-strong), var(--raw-shadow-lg);
     --r-sm:8px; --r:12px; --r-lg:16px;
-    /* 动效：一条缓动 + 三档时长 */
     --ease:cubic-bezier(.2,.7,.2,1); --d-fast:.12s; --d-med:.2s; --d-slow:.35s;
     --s1:8px; --s2:16px; --s3:24px; --s4:32px; --s5:40px; --s6:64px;
   }
@@ -81,7 +79,7 @@
   .head{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--s2)}
   h1{font-size:22px;margin:0 0 4px;font-weight:600;letter-spacing:-.01em}
   h1 .a{color:var(--accent)}
-  .meta{color:var(--text-dim);font-size:13.5px;margin-bottom:var(--s3);max-width:720px}
+  .meta{color:var(--text-dim);font-size:13.5px;margin-bottom:var(--s3);max-width:760px}
   .themes{display:flex;gap:6px;flex:none;padding-top:4px}
   .themes button{width:20px;height:20px;padding:2px;border-radius:50%;border:2px solid transparent;
     background:transparent;transition:border-color var(--d-fast) var(--ease)}
@@ -110,49 +108,55 @@
   button.good:hover{background:color-mix(in srgb,var(--ok) 12%,transparent);color:var(--ok-ink)}
   button.bad{color:var(--bad-ink);border-color:color-mix(in srgb,var(--bad) 40%,transparent)}
   button.bad:hover{background:color-mix(in srgb,var(--bad) 12%,transparent);color:var(--bad-ink)}
+  button.mini{font-size:11.5px;padding:3px 10px;border-color:transparent;color:var(--text-faint)}
+  button.mini:hover{color:var(--text);background:var(--surface-2)}
+  button:disabled{opacity:.45;cursor:not-allowed}
 
-  /* 列表项：一层容器，靠留白分区 */
   .item{background:var(--surface);border-radius:var(--r-lg);padding:var(--s2) var(--s3);
     margin-bottom:10px;position:relative;overflow:hidden}
-  .item.due::before{content:"";position:absolute;left:0;top:14px;bottom:14px;width:3px;
+  .item.pending::before{content:"";position:absolute;left:0;top:14px;bottom:14px;width:3px;
     border-radius:4px;background:var(--accent)}
-  /* 已掌握：不淡文字，只降「面」和文字令牌一档——底退成 surface-2，题干/标题从 --text 落到
-     --text-dim（porcelain 5.44，仍 ≥4.5），标签与正文色不动。
-     opacity 会把文字和底一起往背景混，必然把 12.5px 压穿 4.5（实测 4.02 / 2.28），已废弃。
-     悬停也不能把底拉回 --surface（那就和未完成项一模一样了），改用描边表达：
-     .item 本身没有 border，写 border-color 是空操作，所以用 inset 阴影画这 1px 内框，
-     零布局影响。 */
-  .item.done{background:var(--surface-2);box-shadow:inset 0 0 0 1px transparent}
-  .item.done pre.q,
-  .item.done .info b{color:var(--text-dim)}
-  .item.done:hover{background:var(--surface-2);box-shadow:inset 0 0 0 1px var(--line)}
+  .item.closed{background:var(--surface-2)}
+  .item.closed pre.q,
+  .item.closed .info b{color:var(--text-dim)}
   .tags{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap}
   .tag{font-size:11.5px;padding:2px 9px;border-radius:var(--r-sm);background:var(--surface-2);color:var(--text-dim)}
   .tag.reason{background:var(--accent-soft);color:var(--accent)}
-  .tag.due{background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--accent)}
   .tag.ok{background:color-mix(in srgb,var(--ok) 14%,transparent);color:var(--ok-ink)}
-  /* porcelain：accent 压在 16% 底上只有 4.25，底降到 8% 后 4.74 */
-  body[data-theme="porcelain"] .tag.due{background:color-mix(in srgb,var(--accent) 8%,transparent)}
+  .tag.gone{background:color-mix(in srgb,var(--bad) 12%,transparent);color:var(--bad-ink)}
   pre.q{white-space:pre-wrap;word-break:break-word;margin:0 0 12px;
     font-family:inherit;font-size:13.5px;line-height:1.75}
 
-  /* 展开/收起：高度过渡（0fr ↔ 1fr） */
-  .fold{display:grid;grid-template-rows:1fr;transition:grid-template-rows var(--d-med) var(--ease)}
-  .fold.folded{grid-template-rows:0fr}
-  .fold > div{overflow:hidden}
   .info{display:flex;flex-wrap:wrap;gap:var(--s2);color:var(--text-dim);font-size:12.5px;
     padding:12px 0;border-top:1px solid var(--line);margin-bottom:4px}
   .info b{color:var(--text);font-weight:600}
   .acts{display:flex;gap:var(--s1);flex-wrap:wrap;align-items:center}
   .acts .grow{flex:1}
 
+  /* 订正表单 */
+  .fixbox{margin:12px 0 4px;padding:12px;border-radius:var(--r);background:var(--surface-2);
+    display:flex;flex-direction:column;gap:10px}
+  .fixbox .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+  .fixbox label{font-size:12.5px;color:var(--text-dim)}
+  .chip{min-width:34px;padding:5px 10px;border-radius:var(--r-sm);border:1px solid var(--line-strong);
+    background:transparent;color:var(--text);font-variant-numeric:tabular-nums}
+  .chip.on{background:var(--accent-soft);border-color:transparent;color:var(--accent)}
+  .fixbox input{flex:1;min-width:160px;padding:6px 10px;border-radius:var(--r-sm);
+    border:1px solid var(--line-strong);background:var(--surface);color:var(--text);font-family:inherit;font-size:13px}
+  .hint{font-size:11.5px;color:var(--text-faint)}
+
   .empty{text-align:center;color:var(--text-faint);padding:70px 0;font-size:13.5px;
     background:var(--surface);border-radius:var(--r-lg)}
 
-  /* 列表项错峰进场：to 的透明度读变量（当前没人改它，默认 1）。
-     硬规则：终态不许写死 opacity/transform 常量，否则 fill:both 会永久压住普通声明。 */
-  @keyframes itemIn{from{opacity:0;transform:translateY(6px)}to{opacity:var(--item-end-op,1);transform:none}}
+  @keyframes itemIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
   .item{animation:itemIn var(--d-slow) var(--ease) both}
+
+  /* 撤销条 */
+  .undo{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);
+    display:flex;gap:10px;align-items:center;padding:10px 16px;border-radius:999px;
+    background:var(--surface);box-shadow:var(--e2);font-size:13px;color:var(--text-dim);z-index:9}
+  .undo[hidden]{display:none}
+  .undo b{color:var(--text)}
 
   @media (max-width:720px){
     body{padding:var(--s3) var(--s2) 96px}
@@ -179,8 +183,8 @@
 
   <div class="head">
     <div>
-      <h1><span class="a">错题本</span> · 间隔重复复习</h1>
-      <div class="meta">按 1→2→4→7→15→30 天阶梯安排复习：回忆成功就推后，忘了就重来，走完六级即掌握。只存本地。</div>
+      <h1><span class="a">错题本</span> · 待裁决疑点</h1>
+      <div class="meta">这里是小管家自己记下的疑点，不是人的复习本。逐条判一句：机器答错了就「订正答案」，题库/尺子错了就「机器没错」。判完的卡片留在「已订正 / 误报」里可查。</div>
     </div>
     <div class="themes">
       <button class="t-aurora on" data-t="aurora" title="极光"><i></i></button>
@@ -192,25 +196,37 @@
 
   <div class="bar">
     <div class="stats">
-      <span class="pill due">到期复习 <b id="c-due">0</b></span>
-      <span class="pill">待安排 <b id="c-up">0</b></span>
-      <span class="pill ok">已掌握 <b id="c-done">0</b></span>
-      <span class="pill">总计 <b id="c-all">0</b></span>
+      <span class="pill due">待裁决 <b id="c-pending">0</b></span>
+      <span class="pill ok">已订正 <b id="c-fixed">0</b></span>
+      <span class="pill">误报 <b id="c-dismissed">0</b></span>
+      <span class="pill">本周新增 <b id="c-week">0</b></span>
     </div>
     <span class="grow" style="flex:1"></span>
-    <button id="f-due" class="primary">只看到期</button>
-    <button id="f-all">看全部</button>
+    <button id="f-pending" class="primary">看待裁决</button>
+    <button id="f-fixed">已订正</button>
+    <button id="f-dismissed">误报</button>
+    <button id="f-all">全部</button>
     <button id="refresh">刷新</button>
   </div>
 
   <div id="list"></div>
 </div>
+
+<div class="undo" id="undoBar" hidden>
+  <span id="undoText"></span>
+  <button class="mini" id="undoBtn">撤销上一步</button>
+</div>
+
 <script>
   let items = [];
-  let showAll = false;
-  // 与后端 INTERVALS_DAYS 对齐的阶段文案
-  const STAGE_LABEL = ["新题","第1级 · 1天","第2级 · 2天","第3级 · 4天",
-                       "第4级 · 7天","第5级 · 15天","第6级 · 30天"];
+  let stats = {};
+  let filter = "pending";          // pending | fixed | dismissed | all
+  let skipped = new Set();         // 「稍后再看」：只在本次会话里压住，不改任何状态
+  let openFix = null;              // 正在订正的卡片 id
+  let picked = {};                 // 订正时选中的字母
+  let undoLeft = 0, undoTimer = null;
+
+  const CLOSED_TEXT = {fixed:"已订正", dismissed:"误报"};
 
   /* ===== 主题 ===== */
   function applyTheme(t){
@@ -219,127 +235,213 @@
     try{ localStorage.setItem('ocs-theme', t); }catch(e){}
   }
   document.querySelectorAll('.themes button').forEach(b=>b.addEventListener('click', ()=>applyTheme(b.dataset.t)));
-  try{
-    const s = localStorage.getItem('ocs-theme');
-    if(s) applyTheme(s);
-  }catch(e){}
-  try{
-    const q = new URLSearchParams(location.search).get('theme');
-    if(q) applyTheme(q);
-  }catch(e){}
+  try{ const s = localStorage.getItem('ocs-theme'); if(s) applyTheme(s); }catch(e){}
+  try{ const q = new URLSearchParams(location.search).get('theme'); if(q) applyTheme(q); }catch(e){}
 
   function fmtTime(ts){
     try{ return new Date(ts * 1000).toLocaleString("zh-CN", {hour12:false}); }
     catch(e){ return ""; }
   }
-  function relDue(due){
-    const ms = due * 1000 - Date.now();
-    if(ms <= 0) return "已到期";
-    const d = Math.floor(ms / 86400000);
-    const h = Math.floor(ms % 86400000 / 3600000);
-    if(d >= 1) return d + " 天后到期";
-    if(h >= 1) return h + " 小时后到期";
-    return "今天内到期";
-  }
-  function isDue(x){ return !x.reviewed && x.due * 1000 <= Date.now(); }
   function esc(s){
     return String(s == null ? "" : s).replace(/[&<>"']/g, c =>
       ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   }
-  async function post(url, body){
-    const r = await fetch(url, {method:"POST",
-      headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
-    return (await r.json()).ok;
-  }
-  function sortItems(a, b){
-    // 到期在前，其次未到期，已掌握最后；同组按 due 升序
-    const rank = x => x.reviewed ? 2 : (isDue(x) ? 0 : 1);
-    const ra = rank(a), rb = rank(b);
-    return ra === rb ? (a.due - b.due) : ra - rb;
+  function statusOf(x){ return x.status || (x.reviewed ? "fixed" : "pending"); }
+
+  /* 与服务端同一套尾部收选项的规则，只用于画字母按钮 */
+  function parseOpts(content){
+    const lines = String(content || "").split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+    if(lines.length && /^【[^】]{1,8}】/.test(lines[0])){
+      const rest = lines[0].replace(/^【[^】]{1,8}】\s*/, "").trim();
+      if(rest) lines[0] = rest; else lines.shift();
+    }
+    const out = [];
+    let expect = null;
+    for(let i=lines.length-1; i>=0; i--){
+      const m = lines[i].match(/^([A-H])\s*[.．、:：]\s*(.+)$/);
+      if(!m) break;
+      if(expect !== null && m[1].charCodeAt(0) !== expect.charCodeAt(0)-1) break;
+      out.push([m[1], m[2]]);
+      expect = m[1];
+    }
+    return out.reverse();
   }
 
-  /* 每项的展开状态，刷新时保留 */
-  const openSet = new Set();
-  window.toggleFold = function(id, btn){
-    const fold = document.getElementById('fold-'+id);
-    if(!fold) return;
-    const folded = fold.classList.toggle('folded');
-    if(folded) openSet.delete(id); else openSet.add(id);
-    btn.textContent = folded ? '展开答案' : '收起答案';
-  };
+  async function post(url, body){
+    const r = await fetch(url, {method:"POST",
+      headers:{"Content-Type":"application/json"}, body:JSON.stringify(body||{})});
+    try{ return await r.json(); }catch(e){ return {ok:false, error:"响应不是 JSON"}; }
+  }
 
   function render(){
     const list = document.getElementById("list");
-    const dueN = items.filter(isDue).length;
-    const upN = items.filter(x => !x.reviewed && !isDue(x)).length;
-    const doneN = items.filter(x => x.reviewed).length;
-    document.getElementById("c-due").textContent = dueN;
-    document.getElementById("c-up").textContent = upN;
-    document.getElementById("c-done").textContent = doneN;
-    document.getElementById("c-all").textContent = items.length;
-    let view = items.slice().sort(sortItems);
-    if(!showAll) view = view.filter(x => !x.reviewed);
+    document.getElementById("c-pending").textContent = stats.pending ?? 0;
+    document.getElementById("c-fixed").textContent = stats.fixed ?? 0;
+    document.getElementById("c-dismissed").textContent = stats.dismissed ?? 0;
+    document.getElementById("c-week").textContent = stats.new_week ?? 0;
+
+    let view = items.filter(x => {
+      const s = statusOf(x);
+      if(filter === "all") return true;
+      return s === filter;
+    });
+    if(filter === "pending") view = view.filter(x => !skipped.has(x.id));
+    view.sort((a,b)=>(b.ts||0)-(a.ts||0));
+
     if(!view.length){
-      list.innerHTML = '<div class="empty">'+(showAll?'还没有错题记录':'没有待复习的题，保持住。')+'</div>';
+      const msg = filter === "pending" ? "当前没有待裁决的疑点"
+        : (filter === "fixed" ? "还没有订正过的记录" : (filter === "dismissed" ? "还没有判过「机器没错」的记录" : "错题本还是空的"));
+      list.innerHTML = '<div class="empty">'+msg+'</div>';
       return;
     }
-    list.innerHTML = view.map((x, i) => {
-      const due = isDue(x);
-      const open = openSet.has(x.id);
-      const gradeBtns = x.reviewed ? "" :
-        '<button class="good" onclick="doGrade(\''+x.id+'\',true)">记得</button>'+
-        '<button class="bad" onclick="doGrade(\''+x.id+'\',false)">忘了</button>';
+    list.innerHTML = view.map((x,i)=>{
+      const st = statusOf(x);
+      const closed = st !== "pending";
+      const opts = parseOpts(x.content);
+      const fixing = openFix === x.id;
+      const chips = opts.map(([k,v]) =>
+        '<button class="chip '+(picked[x.id]===k?"on":"")+'" onclick="pick(\''+x.id+'\',\''+k+'\')" title="'+esc(v)+'">'+k+'</button>').join("");
+      const fixForm = fixing ? `
+        <div class="fixbox">
+          <div class="row"><label>正确答案</label>${chips || '<span class="hint">这题没有可识别的选项，直接在右边输入</span>'}
+            <input id="ans-${x.id}" placeholder="${opts.length? '也可以直接写选项文字（填空/问答）' : '填写正确答案'}" value="${esc(picked[x.id]||'')}">
+          </div>
+          <div class="row">
+            <button class="good" onclick="submitFix('${x.id}')">确认订正，写入记忆</button>
+            <button class="mini" onclick="cancelFix()">取消</button>
+            <span class="hint">写入后 verify=人工判系统对，模型与题库都不再翻案</span>
+          </div>
+        </div>` : "";
       return `
-      <div class="item ${x.reviewed ? "done" : ""} ${due ? "due" : ""}" style="animation-delay:${Math.min(i*40,240)}ms">
+      <div class="item ${closed?'closed':'pending'}" style="animation-delay:${Math.min(i*40,240)}ms">
         <div class="tags">
-          <span class="tag reason">${esc(x.reason)}</span>
-          <span class="tag">${esc(x.source || "未知来源")}</span>
-          <span class="tag">${esc(STAGE_LABEL[x.stage] || ("第"+x.stage+"级"))}</span>
-          ${x.reviewed ? '<span class="tag ok">已掌握</span>'
-            : '<span class="tag '+(due?'due':'')+'">'+relDue(x.due)+'</span>'}
+          <span class="tag reason">${esc(x.reason || "疑似答错")}</span>
+          <span class="tag">来源：${esc(x.source || "未知")}</span>
+          <span class="tag">机器答：${esc(x.given || "（空）")}</span>
+          ${closed?'<span class="tag '+(st==="fixed"?"ok":"gone")+'">'+CLOSED_TEXT[st]+'</span>':""}
+          <span class="tag">${fmtTime(x.ts)}</span>
         </div>
         <pre class="q">${esc(x.content)}</pre>
-        <div class="fold ${open ? "" : "folded"}" id="fold-${x.id}">
-          <div>
-            <div class="info">
-              <span>系统当时答案：<b>${esc(x.given || "（空）")}</b></span>
-              <span>收录时间：${fmtTime(x.ts)}</span>
-              ${x.reviewed ? "" : "<span>下次复习："+fmtTime(x.due)+"</span>"}
-            </div>
-          </div>
-        </div>
+        ${x.fix ? '<div class="info"><span>已订正为：<b>'+esc(x.fix.to)+'</b></span><span>订正时间：'+fmtTime(x.fix.ts)+'</span></div>' : ""}
+        ${x.note ? '<div class="info"><span>'+esc(x.note).replace(/\n/g,'<br>')+'</span></div>' : ""}
+        ${fixForm}
         <div class="acts">
-          <button onclick="toggleFold('${x.id}', this)">${open ? "收起答案" : "展开答案"}</button>
-          ${gradeBtns}
+          ${closed
+            ? '<button onclick="doRestart(\''+x.id+'\')">拉回待裁决</button>'
+            : '<button class="primary" onclick="startFix(\''+x.id+'\')">订正答案</button>'+
+              '<button class="good" onclick="doDismiss(\''+x.id+'\')">机器没错</button>'+
+              '<button class="mini" onclick="doLater(\''+x.id+'\')">稍后再看</button>'}
           <span class="grow"></span>
-          <button onclick="doRemove('${x.id}')">删除</button>
+          <button class="mini" onclick="doRemove('${x.id}')">删除</button>
         </div>
       </div>`;
     }).join("");
   }
+
   async function load(){
     try{
       const r = await fetch("/api/wrongbook", {cache:"no-store"});
       const data = await r.json();
       items = data.items || [];
-    }catch(e){ items = []; }
+      stats = data.stats || {};
+      restoreUndo(data.last_action);
+    }catch(e){ items = []; stats = {}; }
     render();
   }
-  window.doGrade = async function(id, success){
-    if(await post("/api/wrongbook/grade", {id, success})) await load();
+
+  /* 刷新页面后：上一步还在 10 秒窗口内就把撤销条按剩余秒数亮回来 */
+  const ACTION_TEXT = {fix:"已订正并写入记忆", dismiss:"已判为误报",
+                       restart:"已拉回待裁决", remove:"已删除", review:"已毕业"};
+  function restoreUndo(la){
+    if(!la || !la.ts) return;
+    const left = 10 - (Date.now() / 1000 - la.ts);
+    if(left <= 0.5) return;
+    showUndo(ACTION_TEXT[la.action] || "上一步", Math.floor(left));
+  }
+
+  /* ===== 裁决动作 ===== */
+  window.startFix = function(id){ openFix = id; picked[id] = picked[id] || ""; render(); };
+  window.cancelFix = function(){ openFix = null; render(); };
+  window.pick = function(id, k){
+    picked[id] = (picked[id] === k ? "" : k);
+    const box = document.getElementById("ans-"+id);
+    if(box) box.value = picked[id];
+    render();
+  };
+  window.submitFix = async function(id){
+    const box = document.getElementById("ans-"+id);
+    const ans = ((box && box.value) || picked[id] || "").trim();
+    if(!ans){ alert("先选一个选项或填一个答案"); return; }
+    const r = await post("/api/wrongbook/fix", {id, answer: ans});
+    if(!r.ok){ alert("订正失败：" + (r.error || "未知原因")); return; }
+    openFix = null; picked[id] = "";
+    showUndo("已订正并写入记忆");
+    await load();
+  };
+  window.doDismiss = async function(id){
+    const r = await post("/api/wrongbook/dismiss", {id, note: "人工判定机器没错"});
+    if(!r.ok){ alert("操作失败"); return; }
+    showUndo("已判为误报");
+    await load();
+  };
+  window.doRestart = async function(id){
+    const r = await post("/api/wrongbook/restart", {id});
+    if(!r.ok){ alert("操作失败"); return; }
+    showUndo("已拉回待裁决");
+    await load();
   };
   window.doRemove = async function(id){
-    if(await post("/api/wrongbook/remove", {id})) await load();
+    if(!confirm("删除这条记录？只影响错题本，不动记忆库。")) return;
+    const r = await post("/api/wrongbook/remove", {id});
+    if(!r.ok){ alert("删除失败"); return; }
+    showUndo("已删除");
+    await load();
   };
+  window.doLater = function(id){
+    skipped.add(id);
+    render();
+    setTimeout(()=>{ skipped.delete(id); }, 60000);
+  };
+
+  /* ===== 撤销（10 秒） ===== */
+  function showUndo(text, left){
+    undoLeft = typeof left === "number" ? left : 10;
+    const bar = document.getElementById("undoBar");
+    const t = document.getElementById("undoText");
+    bar.hidden = false;
+    const paint = ()=>{ t.innerHTML = text + " · <b>" + undoLeft + "</b> 秒内可撤销"; };
+    paint();
+    clearInterval(undoTimer);
+    undoTimer = setInterval(()=>{
+      undoLeft -= 1;
+      if(undoLeft <= 0){ clearInterval(undoTimer); bar.hidden = true; }
+      else paint();
+    }, 1000);
+  }
+  document.getElementById("undoBtn").onclick = async ()=>{
+    const r = await post("/api/wrongbook/undo", {});
+    clearInterval(undoTimer);
+    document.getElementById("undoBar").hidden = true;
+    if(!r.ok){ alert("撤销失败：" + (r.error || "未知原因")); return; }
+    await load();
+  };
+
+  /* ===== 过滤 ===== */
+  function setFilter(f){
+    filter = f;
+    ["pending","fixed","dismissed","all"].forEach(k=>{
+      const b = document.getElementById("f-"+k);
+      b.classList.toggle("primary", k === f);
+    });
+    render();
+  }
+  ["pending","fixed","dismissed","all"].forEach(k=>{
+    document.getElementById("f-"+k).onclick = ()=>setFilter(k);
+  });
   document.getElementById("refresh").onclick = load;
-  document.getElementById("f-due").onclick = ()=>{ showAll=false;
-    document.getElementById("f-due").classList.add("primary");
-    document.getElementById("f-all").classList.remove("primary"); render(); };
-  document.getElementById("f-all").onclick = ()=>{ showAll=true;
-    document.getElementById("f-all").classList.add("primary");
-    document.getElementById("f-due").classList.remove("primary"); render(); };
   load();
-  setInterval(load, 8000);
+  // 自动刷新只在"没有展开的订正表单"时跑：否则 10 秒一到整页重渲染，正在填的答案会被抹掉
+  setInterval(()=>{ if(openFix === null && !document.hidden) load(); }, 10000);
 </script>
 </body>
 </html>

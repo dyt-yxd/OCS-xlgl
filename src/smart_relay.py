@@ -2513,6 +2513,27 @@ def stem_health(content, qtype=""):
     return {"ok": not flags, "flags": flags, "reason": ",".join(flags)}
 
 
+def _local_bank_enabled_check():
+    """local_bank 可用性：没有装载索引时无可答数据；OCS_LOCAL_BANK=0/off/false 可在不改
+    配置文件的前提下硬关（灰度/应急回退用）。配置文件里的 enabled=false 则直接不注册。"""
+    if not _BANK_RULER["map"]:
+        return False
+    return os.environ.get("OCS_LOCAL_BANK", "1").strip().lower() not in (
+        "0", "off", "false")
+
+
+def _local_bank_caller(content):
+    """经 provider 抽象暴露的本地精确题库入口：复用既有归一化与键口径，不另造一套。
+
+    长文/阅读型与 decide 第零步保持同一拒绝口径，避免同一题在不同入口结论不一致；
+    只读返回字母，任何写入都不发生在这条路径上。
+    """
+    stem, opts = _extract_options(content)
+    if not opts or _is_long_question(content, stem):
+        return None
+    return _bank_exact_answer(stem, opts)
+
+
 def _build_providers():
     """把本文件已实现的稳定调用注入可插拔注册表。
 
@@ -2520,6 +2541,10 @@ def _build_providers():
     新增来源只需实现同样接口并在此注入，不必改动 decide 主流程。
     """
     callers = {
+        "local_bank": {
+            "caller": lambda content, ctx=None: _local_bank_caller(content),
+            "enabled_check": _local_bank_enabled_check,
+        },
         "tiku": {
             "caller": lambda content, ctx=None: call_tiku_adapter(content),
             "enabled_check": lambda: tiku_breaker.allow(),
@@ -2756,7 +2781,8 @@ def decide(content, qtype):
     _long_q = _is_long_question(content, _stem0)
     if _long_q:
         _bank_refuse_long(_stem0, options)
-    _exact = None if _long_q else (_bank_exact_answer(_stem0, options) if options else None)
+    # 经注册表调用 local_bank：开关与优先级都由 providers_config 驱动，不在 decide 里硬编码
+    _exact = None if _long_q else _provider_answer("local_bank", content)
     if _exact:
         print(f"[题库] 精确键命中（题干+选项归一化全等），直接采用题库答案 {_exact}")
         if "【判断题】" in content:
@@ -3242,7 +3268,8 @@ class Handler(BaseHTTPRequestHandler):
                     # 短题干题库精确键优先：题干+选项归一化键全等就直接用题库答案
                     # （#296 走的就是这条路：题干短、原文在库里，不因"能查出原文"而改判）
                     try:
-                        _exact = _bank_exact_answer(_mem_stem, _mem_opts)
+                        # 与 decide 同一入口：local_bank 被关掉时这里同样拿不到答案，自动回退原链路
+                        _exact = _provider_answer("local_bank", content)
                     except Exception as e:
                         _exact = None
                         print("[题库] 精确键查询失败:", e)
@@ -3277,7 +3304,7 @@ class Handler(BaseHTTPRequestHandler):
                     _bk = None
                     if not _long_q:
                         try:
-                            _bk = _bank_exact_answer(_mem_stem, _mem_opts)
+                            _bk = _provider_answer("local_bank", content)
                         except Exception:
                             _bk = None
                     if _bk and _is_judge_q(qtype, content):

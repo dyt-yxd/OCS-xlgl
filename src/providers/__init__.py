@@ -9,12 +9,14 @@
 """
 from .base import BaseProvider, ProviderContext
 from .registry import ProviderRegistry
+from .local_bank import LocalBankProvider
 from .adapters import build_registry, load_config, DEFAULT_CONFIG_PATH
 
 __all__ = [
     "BaseProvider",
     "ProviderContext",
     "ProviderRegistry",
+    "LocalBankProvider",
     "build_registry",
     "load_config",
     "DEFAULT_CONFIG_PATH",

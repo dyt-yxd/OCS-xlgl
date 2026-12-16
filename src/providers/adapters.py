@@ -10,6 +10,7 @@ import json
 
 from .base import BaseProvider
 from .registry import ProviderRegistry
+from .local_bank import LocalBankProvider
 
 DEFAULT_CONFIG_PATH = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -45,11 +46,21 @@ def build_registry(config, callers):
         inject = callers.get(name)
         if not inject or inject.get("caller") is None:
             continue
-        provider = BaseProvider(
-            name=name,
-            caller=inject.get("caller"),
-            enabled_check=inject.get("enabled_check"),
-        )
-        provider.kind = item.get("kind", "generic")
+        kind = item.get("kind", "generic")
+        # kind=local 走专用类型：把只读、零网络的契约固定在类上，避免调用方漏配 kind 后
+        # 被当成普通外部来源；其余来源沿用通用注入型 provider。
+        if kind == "local":
+            provider = LocalBankProvider(
+                name=name,
+                caller=inject.get("caller"),
+                enabled_check=inject.get("enabled_check"),
+            )
+        else:
+            provider = BaseProvider(
+                name=name,
+                caller=inject.get("caller"),
+                enabled_check=inject.get("enabled_check"),
+            )
+        provider.kind = kind
         reg.register(provider)
     return reg

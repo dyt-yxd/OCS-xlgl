@@ -14,6 +14,8 @@ answer_memory.db*
 answer_count_*.json
 zhipu_balance.txt
 ocs_relay_config.json
+# 样例配置已入库，需反排除：否则被上一条同名规则命中，git check-ignore 会误报
+!examples/ocs_relay_config.json
 src/providers/__pycache__/
 src/wrongbook.json
 src/wrongbook.json.tmp

@@ -252,3 +252,5 @@
 
 ~~已知待收敛项：字号仍存在 18 档散值（目标 7 档），另行处理；porcelain 的 `d5`（`#3caa76`）对白卡只有 2.94:1…~~
 **已解决（2026-12-11 排版收口）**：字号已收成上述 9 档；porcelain `--raw-d5` 由 `#3caa76` 改为 **`#339977`**（对白卡 3.52:1、对页底 `#f4f4ef` 3.19:1，均过 WCAG 1.4.11 的 3:1，色相保持青绿）；圆角 2/3/5px 归入 4px、99px 只留 chip 与导航激活；动效缓动收成一条 `--ease`、时长三档。统计卡装饰性小图经全站 grep（`sparkline`/`mini-bar`）确认为 0，该项无需改动。
+
+发光材质（AdditiveBlending）共 24 处：暗色主题表 6 处（aurora / magma / midnight 各 tube + flow 的 blend 参数）+ 非管路 18 处（halo / haloHot、三精灵、lens、shell / inner / coreHot2、地面环、groundPool 光池 / band / ring / tick、点火 beam / beamCore、selRing）。管路构造一律取 p.pipe.*Blend，无字面量。统计日期 2026-12-15；21 处为 2026-12-10 历史口径，见历史报告同名记录第 698 行。

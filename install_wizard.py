@@ -149,6 +149,162 @@ def _listen_now(port):
             return True
     return False
 
+
+# ---------------- tikuAdapter 防火墙规则探测（只读） ----------------
+# 规则绑的是 exe 绝对路径：用户把包换到别的盘/目录后，旧规则依然存在、名字也对，
+# 但已经拦不到新位置的 exe。以前只判断"规则存在与否"，这种情况会被当成已保护。
+FW_OK = "ok"             # 规则存在且指向当前 exe
+FW_MISSING = "missing"   # 规则不存在
+FW_STALE = "stale"       # 规则存在但指向别的路径（过期）
+
+
+def is_admin_user():
+    """当前进程是否带管理员令牌。非 Windows 一律 False。"""
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:
+        return False
+
+
+def _decode_console_bytes(raw):
+    """netsh 按控制台代码页输出（中文 Windows 是 GBK），不是 UTF-8；逐级回退避免乱码。"""
+    for enc in ("utf-8", "gbk", "mbcs"):
+        try:
+            return raw.decode(enc)
+        except (UnicodeDecodeError, LookupError):
+            continue
+    return raw.decode("latin-1", errors="replace")
+
+
+def run_netsh(args, timeout=10):
+    """执行一条 netsh 命令，返回 (退出码, 标准输出文本, 标准错误文本)。"""
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+    try:
+        p = subprocess.run(args, capture_output=True, timeout=timeout, creationflags=flags)
+    except Exception as e:
+        return -1, "", str(e)
+    return (p.returncode, _decode_console_bytes(p.stdout or b""),
+            _decode_console_bytes(p.stderr or b""))
+
+
+# 中文 Windows 的 netsh 输出是本地化的（"程序:"），英文镜像则是 "Program:"；
+# 而且不加 verbose 时中文输出根本没有程序路径这一行，命令里必须带 verbose。
+_FW_PROGRAM_LABELS = ("program:", "程序:")
+
+
+def parse_firewall_rule_program(text):
+    """从 netsh show rule(verbose) 文本里取程序路径；找不到规则（无该字段）返回 None。"""
+    program = None
+    for line in text.splitlines():
+        s = line.strip()
+        low = s.lower()
+        for label in _FW_PROGRAM_LABELS:
+            if low.startswith(label):
+                program = s[len(label):].strip().strip('"')
+    return program
+
+
+def _same_exe_path(a, b):
+    if not a or not b:
+        return False
+    try:
+        na = os.path.normcase(os.path.normpath(os.path.expandvars(a)))
+        nb = os.path.normcase(os.path.normpath(os.path.expandvars(b)))
+    except Exception:
+        return False
+    return na == nb
+
+
+def classify_firewall_rule(text, exe_path=TIKU_EXE):
+    """把 netsh show rule 的输出归类成三态之一。"""
+    program = parse_firewall_rule_program(text or "")
+    if program is None:
+        return FW_MISSING
+    return FW_OK if _same_exe_path(program, exe_path) else FW_STALE
+
+
+def firewall_rule_state(rule_name=TIKU_FW_RULE, exe_path=TIKU_EXE, runner=None):
+    """三态：ok=规则存在且指向当前 exe；missing=规则不存在；stale=存在但指向别处。
+
+    找不到规则时 netsh 退出码是 1、输出一句英文提示；中文系统还可能本地化文案，
+    所以只认结构化的 "Program:" 行，不看文案也不只看退出码。
+    """
+    if os.name != "nt":
+        return FW_MISSING
+    runner = runner or run_netsh
+    _rc, out, _err = runner(["netsh", "advfirewall", "firewall", "show", "rule",
+                             "name=%s" % rule_name, "verbose"])
+    return classify_firewall_rule(out, exe_path)
+
+
+def firewall_add_command(rule_name=TIKU_FW_RULE, exe_path=TIKU_EXE):
+    """可直接复制到管理员命令行执行的建规则命令（给非管理员用户自救用）。"""
+    return ('netsh advfirewall firewall add rule name="%s" dir=in action=block '
+            'program="%s" enable=yes profile=any' % (rule_name, exe_path))
+
+
+def firewall_delete_command(rule_name=TIKU_FW_RULE):
+    return 'netsh advfirewall firewall delete rule name="%s"' % rule_name
+
+
+def firewall_rule_notice(state, program=None, rule_name=TIKU_FW_RULE, exe_path=TIKU_EXE):
+    """按三态拼给用户看的提示（含可直接复制的命令）；state=ok 返回空串。"""
+    if state == FW_OK:
+        return ""
+    if state == FW_STALE:
+        head = ("未检测到有效的入站拦截规则：旧规则仍指向 %s（不是当前的 %s），"
+                "本机 8060 可能对同网段开放。" % (program or "未知路径", exe_path))
+        cmds = "%s\n%s" % (firewall_delete_command(rule_name),
+                           firewall_add_command(rule_name, exe_path))
+    else:
+        head = "未检测到入站拦截规则：本机 8060 将对同网段开放。"
+        cmds = firewall_add_command(rule_name, exe_path)
+    return ("[免费题库] " + head + "请以管理员身份重新运行本向导，或在管理员命令行执行：\n" + cmds)
+
+
+def ensure_firewall_rule(rule_name=TIKU_FW_RULE, exe_path=TIKU_EXE, runner=None,
+                         admin_fn=None, out=print):
+    """探测并按需修复入站拦截规则，返回提示文本（已就绪返回空串）。
+
+    普通双击向导默认没有管理员令牌：非管理员只提示不动手，且不阻断启动；
+    但提示必须让用户看得见（pythonw 没有控制台，调用方还要把它挂到界面上）。
+    """
+    if os.name != "nt":
+        return ""
+    runner = runner or run_netsh
+    admin_fn = admin_fn or is_admin_user
+    _rc, out_text, _err = runner(["netsh", "advfirewall", "firewall", "show", "rule",
+                                  "name=%s" % rule_name, "verbose"])
+    program = parse_firewall_rule_program(out_text or "")
+    state = classify_firewall_rule(out_text, exe_path)
+    if state == FW_OK:
+        return ""
+    notice = firewall_rule_notice(state, program, rule_name, exe_path)
+    admin = bool(admin_fn())
+    if not admin:
+        if out:
+            out(notice, flush=True)
+        return notice
+    # 管理员：过期先删旧规则再按当前 exe 重建；不存在直接建
+    if state == FW_STALE:
+        runner(["netsh", "advfirewall", "firewall", "delete", "rule", "name=%s" % rule_name])
+    runner(["netsh", "advfirewall", "firewall", "add", "rule", "name=%s" % rule_name,
+            "dir=in", "action=block", "program=%s" % exe_path,
+            "enable=yes", "profile=any"])
+    _after_rc, after_out, _e = runner(["netsh", "advfirewall", "firewall", "show", "rule",
+                                       "name=%s" % rule_name, "verbose"])
+    if classify_firewall_rule(after_out, exe_path) == FW_OK:
+        return ""
+    fail_msg = ("[免费题库] 自动创建入站拦截规则失败，本机 8060 可能对同网段开放。"
+                "请在管理员命令行执行：\n" + firewall_add_command(rule_name, exe_path))
+    if out:
+        out(fail_msg, flush=True)
+    return fail_msg
+
+
 # ---------------- 配色（深色科技风：青 + 紫） ----------------
 BG = "#0B1220"
 CARD = "#131C2E"
@@ -214,6 +370,8 @@ class Wizard(tk.Tk):
         self._console_stopping = False
         self._console_starting = False
         self._launching = False
+        # 防火墙未生效时的提示：跨页面保留，挂到启动页/控制台文案尾部让用户看见
+        self._firewall_notice = ""
         self._build_shell()
         if self.entry_mode == "console":
             # 启动入口：先画控制台，500ms 后自动拉起服务（已在运行则不重复启动）
@@ -953,27 +1111,24 @@ class Wizard(tk.Tk):
             return False
 
     def ensure_tiku_firewall_rule(self):
-        """给 tikuAdapter 补一条入站禁止规则（规则名 ocs 前缀），需管理员权限。
+        """确保入站禁止规则存在且指向当前 exe，返回给用户看的提示（正常返回空串）。
 
-        没有权限或命令失败只打一行日志，不阻断启动；已有同名规则不重复建。
+        规则按 exe 绝对路径绑定，换目录后会变成过期规则；非管理员只提示不阻断。
         只挡别的机器连进来；本机 127.0.0.1 调 8060 不受影响。
         """
-        if os.name != "nt":
-            return
-        ps = (
-            "if (-not (Get-NetFirewallRule -DisplayName '%s' -ErrorAction SilentlyContinue)) { "
-            "New-NetFirewallRule -DisplayName '%s' -Direction Inbound -Program '%s' "
-            "-Action Block -Profile Any -Enabled True | Out-Null }" % (TIKU_FW_RULE, TIKU_FW_RULE, TIKU_EXE)
-        )
+        return ensure_firewall_rule(TIKU_FW_RULE, TIKU_EXE, out=self._console_print)
+
+    def _console_print(self, *args, **kwargs):
+        """pythonw 下 sys.stdout 是 None，print 本身就丢弃；有 stdout 时照常打印。"""
         try:
-            r = subprocess.run(
-                ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                timeout=20, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            if r.returncode != 0:
-                print("[免费题库] 防火墙入站规则未建立（需管理员），跳过:", TIKU_FW_RULE)
-        except Exception as e:
-            print("[免费题库] 防火墙入站规则跳过:", e)
+            print(*args, **kwargs)
+        except Exception:
+            pass
+
+    def _with_fw_notice(self, text):
+        """把防火墙提示挂在状态文案尾部（pythonw 没控制台，只能靠界面让用户看见）。"""
+        notice = getattr(self, "_firewall_notice", "")
+        return text + ("\n" + notice if notice else "")
 
     def start_tiku_adapter(self):
         """启动 tikuAdapter（8060），返回是否就绪；不支持的平台不阻断主流程。"""
@@ -981,7 +1136,9 @@ class Wizard(tk.Tk):
             return True
         if self.tiku_ready():
             return True
-        self.ensure_tiku_firewall_rule()
+        notice = self.ensure_tiku_firewall_rule()
+        if notice:
+            self._firewall_notice = notice
         try:
             self.tiku_proc = subprocess.Popen(
                 [TIKU_EXE], cwd=TIKU_DIR,
@@ -1109,7 +1266,7 @@ class Wizard(tk.Tk):
             csw.configure(text=status, fg=color or MUTED)
         dtl = getattr(self, "console_detail", None)
         if detail is not None and dtl is not None and dtl.winfo_exists():
-            dtl.configure(text=detail)
+            dtl.configure(text=self._with_fw_notice(detail))
 
     def begin_launch(self):
         # 启动页用 after(300) 延迟调用本方法；若用户在这 300ms 内切走，
@@ -1154,7 +1311,7 @@ class Wizard(tk.Tk):
                 self._post(self._enter_ready_page)
                 return
             self._post(lambda: self.launch_label.configure(
-                text="正在启动 smart_relay.py …", fg=CYAN))
+                text=self._with_fw_notice("正在启动 smart_relay.py …"), fg=CYAN))
             # 先拉起免费题库聚合器（仅 Windows；不支持或启动失败都不阻断主流程）
             if self.tiku_available():
                 self._post(lambda: self.launch_label.configure(
@@ -1162,7 +1319,7 @@ class Wizard(tk.Tk):
                 self.start_tiku_adapter()
             try:
                 self._post(lambda: self.launch_label.configure(
-                    text="正在启动 smart_relay.py …", fg=CYAN))
+                    text=self._with_fw_notice("正在启动 smart_relay.py …"), fg=CYAN))
                 log = open(LOG_PATH, "w", encoding="utf-8")
                 self.proc = subprocess.Popen(
                     [sys.executable, "-u", "smart_relay.py"], cwd=APP_DIR, env=env,
@@ -1217,7 +1374,7 @@ class Wizard(tk.Tk):
 
     def launch_ok(self):
         self._launching = False
-        self.launch_label.configure(text="启动成功 ✓", fg=GREEN)
+        self.launch_label.configure(text=self._with_fw_notice("启动成功 ✓"), fg=GREEN)
         self._save_state()
         self.after(500, lambda: self.show(9))
 
@@ -1340,14 +1497,15 @@ class Wizard(tk.Tk):
             csw.configure(text="运行中 ●", fg=GREEN)
             if det is not None and det.winfo_exists():
                 det.configure(
-                    text="地址：http://127.0.0.1:%d    端口：%d    模式：%s\n%s"
-                         % (self.state["port"], self.state["port"],
-                            "联网增强" if self.state["mode"] == "full" else "本地模式",
-                            panel_txt))
+                    text=self._with_fw_notice(
+                        "地址：http://127.0.0.1:%d    端口：%d    模式：%s\n%s"
+                        % (self.state["port"], self.state["port"],
+                           "联网增强" if self.state["mode"] == "full" else "本地模式",
+                           panel_txt)))
         else:
             csw.configure(text="已停止 ○", fg=MUTED)
             if det is not None and det.winfo_exists():
-                det.configure(text="当前没有检测到运行中的服务。\n" + panel_txt)
+                det.configure(text=self._with_fw_notice("当前没有检测到运行中的服务。\n" + panel_txt))
 
     def console_start(self):
         """点「启动服务」：没在跑才走向导的启动页。
@@ -1425,7 +1583,7 @@ class Wizard(tk.Tk):
             if not relay_ok:
                 try:
                     self._post(lambda: self.console_detail.configure(
-                        text="正在启动 smart_relay.py …"))
+                        text=self._with_fw_notice("正在启动 smart_relay.py …")))
                     log = open(LOG_PATH, "w", encoding="utf-8")
                     self.proc = subprocess.Popen(
                         [sys.executable, "-u", "smart_relay.py"], cwd=APP_DIR, env=env,
@@ -1468,7 +1626,8 @@ class Wizard(tk.Tk):
     def _console_launch_fail(self, msg):
         self.console_status.configure(text="启动失败", fg=RED)
         self.console_detail.configure(
-            text=msg + "\n可点「启动服务」按向导流程重试，详细日志见 向导启动日志.txt。")
+            text=self._with_fw_notice(
+                msg + "\n可点「启动服务」按向导流程重试，详细日志见 向导启动日志.txt。"))
 
     def console_stop(self):
         """停止顺序：/shutdown 关主服务 → 关 tikuAdapter → 关网页控制台，

@@ -27,6 +27,12 @@ import time
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_PATH = os.path.join(BASE, "wrongbook.json")
+# 错题订正是否写回 answer_memory：默认关闭（#284 写入能力保留，要显式打开）。
+# 为什么默认关：写回会把 verify 钉死成"人工判系统对"，模型和题库都翻不了案；
+# 面板误点一次就污染活库，得靠 10 秒撤销窗口救。环境变量优先于配置文件。
+FEEDBACK_ENV = "OCS_WB_MEMORY_FEEDBACK"
+FEEDBACK_CONFIG = "wrongbook_config.json"
+_TRUTHY = ("1", "true", "yes", "on")
 DAY = 86400
 # 第 k 次回忆成功（stage 升到 k）后，间隔多少天再复习；共 6 级，走完即毕业。
 # 保留常量：旧调用方（review/mark_reviewed）还在用，界面已不展示台阶。
@@ -46,6 +52,25 @@ _OPT = re.compile(r"^([A-H])\s*[.．、:：]\s*(.+)$")
 def fingerprint(content):
     """题面指纹（16 位），用于去重。"""
     return hashlib.sha1(str(content).encode("utf-8")).hexdigest()[:16]
+
+
+def memory_feedback_enabled():
+    """错题订正写回记忆的总开关，默认关。
+
+    环境变量 OCS_WB_MEMORY_FEEDBACK=1/true/yes/on 优先；没设时看同目录
+    wrongbook_config.json 的 memory_feedback 布尔值。文件缺失/损坏按关处理，
+    配置文件坏了不能反过来把活库写开。
+    """
+    val = os.environ.get(FEEDBACK_ENV)
+    if val is not None:
+        return val.strip().lower() in _TRUTHY
+    path = os.path.join(BASE, FEEDBACK_CONFIG)
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception:
+        return False
+    return bool(data.get("memory_feedback")) if isinstance(data, dict) else False
 
 
 def parse_content(content):
@@ -254,56 +279,77 @@ class WrongBook:
             self.save()
         return rec
 
-    def fix(self, fid, answer, ans_text=None, source="错题本", corrector=None):
-        """订正答案：写回 answer_memory（verify=人工判系统对），卡片进「已订正」。
+    def fix(self, fid, answer, ans_text=None, source="错题本", corrector=None,
+            write_memory=None):
+        """订正答案：卡片进「已订正」；写回记忆受总开关控制，默认只改错题本。
 
+        开关 open 时复用 answer_memory.human_correct（verify=人工判系统对），
+        关闭时不碰记忆库，只留订正痕迹（与 #284 之前的 record_fix 行为一致）。
         corrector 默认懒加载 answer_memory.human_correct；测试可注入。
-        返回 {"ok": bool, "key": str|None, "error": str|None, "before": ...}
+        write_memory 显式传 True/False 可覆盖开关（脚本/测试用）。
+        返回 {"ok", "key", "error", "before", "memory_written"}
         """
         rec = self._items.get(fid)
         if not rec:
-            return {"ok": False, "key": None, "error": "没有这条疑点", "before": None}
+            return {"ok": False, "key": None, "error": "没有这条疑点", "before": None,
+                    "memory_written": False}
         if not str(answer or "").strip():
-            return {"ok": False, "key": None, "error": "答案为空", "before": None}
+            return {"ok": False, "key": None, "error": "答案为空", "before": None,
+                    "memory_written": False}
         stem, opts = rec.get("stem"), rec.get("opts")
         if not stem or not opts:
             stem, opts = parse_content(rec.get("content"))
         if not stem or not opts:
             return {"ok": False, "key": None,
-                    "error": "无法从题面解析出题干/选项，不能订正", "before": None}
-        if corrector is None:
-            try:
-                import answer_memory as _am
-                corrector = _am.human_correct
-            except Exception as e:
-                return {"ok": False, "key": None, "error": "记忆库不可用：%s" % e, "before": None}
+                    "error": "无法从题面解析出题干/选项，不能订正", "before": None,
+                    "memory_written": False}
         # answer_memory.fingerprint 对 opts 是直接迭代的：传 dict 会把 A/B/C/D 这些**键**
         # 当成选项文本算进 key。这里一律按字母顺序摊平成选项文本列表再交出去。
         opts_list = ([opts[k] for k in sorted(opts)] if isinstance(opts, dict)
                      else list(opts))
-        res = corrector(stem, opts_list, answer, ans_text=ans_text, source=source) or {}
-        if not res.get("ok"):
-            return {"ok": False, "key": res.get("key"), "before": None,
-                    "error": res.get("error") or "写入失败"}
+        ans_s = str(answer).strip()
+        if re.match(r"^[A-H]{1,8}$", ans_s.upper()):
+            idxs = [ord(ch) - 65 for ch in ans_s.upper()]
+            if any(i < 0 or i >= len(opts_list) for i in idxs):
+                return {"ok": False, "key": None, "before": None, "memory_written": False,
+                        "error": "答案字母 %s 超出选项范围（共 %d 项），未写入"
+                                 % (ans_s.upper(), len(opts_list))}
+        if write_memory is None:
+            write_memory = memory_feedback_enabled()
+        res = {"ok": True, "key": None, "before": None, "error": None}
+        if write_memory:
+            if corrector is None:
+                try:
+                    import answer_memory as _am
+                    corrector = _am.human_correct
+                except Exception as e:
+                    return {"ok": False, "key": None, "memory_written": False,
+                            "error": "记忆库不可用：%s" % e, "before": None}
+            res = corrector(stem, opts_list, answer, ans_text=ans_text, source=source) or {}
+            if not res.get("ok"):
+                return {"ok": False, "key": res.get("key"), "before": None,
+                        "error": res.get("error") or "写入失败", "memory_written": False}
         with _LOCK:
-            mem_undo = [{"stem": stem, "opts": opts, "key": res.get("key"),
-                         "from": (res.get("before") or {}).get("answer")}]
+            mem_undo = None
+            if write_memory:
+                mem_undo = [{"stem": stem, "opts": opts, "key": res.get("key"),
+                             "from": (res.get("before") or {}).get("answer")}]
             self._snapshot("fix", [fid], mem_undo=mem_undo)
             now = time.time()
             before_ans = rec.get("given") or ""
             rec.update({"status": FIXED, "dismissed": False, "reviewed": False,
                         "fixed_ts": now, "due": now + 365 * DAY,
-                        "fix": {"from": before_ans, "to": str(answer),
+                        "fix": {"from": before_ans, "to": ans_s,
                                 "ts": now, "by": source, "key": res.get("key")},
                         "stem": stem, "opts": opts})
             line = "%s 原答案 %s → 新答案 %s（来源=%s）" % (
                 time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now)),
-                before_ans or "（空）", answer, source)
+                before_ans or "（空）", ans_s, source)
             old = rec.get("note") or ""
             rec["note"] = (old + "\n" if old else "") + line
             self.save()
         return {"ok": True, "key": res.get("key"), "error": None,
-                "before": res.get("before")}
+                "before": res.get("before"), "memory_written": bool(write_memory)}
 
     def review(self, fid, success):
         """兼容旧接口：老的"回忆评分"阶梯（界面已不用，数据字段保留）。

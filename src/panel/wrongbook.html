@@ -307,9 +307,9 @@
             <input id="ans-${x.id}" placeholder="${opts.length? '也可以直接写选项文字（填空/问答）' : '填写正确答案'}" value="${esc(picked[x.id]||'')}">
           </div>
           <div class="row">
-            <button class="good" onclick="submitFix('${x.id}')">确认订正，写入记忆</button>
+            <button class="good" onclick="submitFix('${x.id}')">${memoryFeedback ? '确认订正，写入记忆' : '确认订正'}</button>
             <button class="mini" onclick="cancelFix()">取消</button>
-            <span class="hint">写入后 verify=人工判系统对，模型与题库都不再翻案</span>
+            <span class="hint">${memoryFeedback ? '写入后 verify=人工判系统对，模型与题库都不再翻案' : '只改错题本，不改记忆库（写回开关未开启）'}</span>
           </div>
         </div>` : "";
       return `
@@ -338,12 +338,15 @@
     }).join("");
   }
 
+  let memoryFeedback = false;      // 订正是否写回记忆（默认关，由后端配置决定）
+
   async function load(){
     try{
       const r = await fetch("/api/wrongbook", {cache:"no-store"});
       const data = await r.json();
       items = data.items || [];
       stats = data.stats || {};
+      memoryFeedback = !!data.memory_feedback;
       restoreUndo(data.last_action);
     }catch(e){ items = []; stats = {}; }
     render();
@@ -356,7 +359,10 @@
     if(!la || !la.ts) return;
     const left = 10 - (Date.now() / 1000 - la.ts);
     if(left <= 0.5) return;
-    showUndo(ACTION_TEXT[la.action] || "上一步", Math.floor(left));
+    const txt = la.action === "fix"
+      ? ((la.mem_undo && la.mem_undo.length) ? "已订正并写入记忆" : "已订正（未写记忆库）")
+      : (ACTION_TEXT[la.action] || "上一步");
+    showUndo(txt, Math.floor(left));
   }
 
   /* ===== 裁决动作 ===== */
@@ -375,7 +381,7 @@
     const r = await post("/api/wrongbook/fix", {id, answer: ans});
     if(!r.ok){ alert("订正失败：" + (r.error || "未知原因")); return; }
     openFix = null; picked[id] = "";
-    showUndo("已订正并写入记忆");
+    showUndo(r.memory_written ? "已订正并写入记忆" : "已订正（未写记忆库）");
     await load();
   };
   window.doDismiss = async function(id){

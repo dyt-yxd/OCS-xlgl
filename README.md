@@ -86,6 +86,8 @@ cd src/panel && python panel_server.py   # 打开 http://127.0.0.1:8770
 
 这两个文件名都写在 `.gitignore` 里，不会被提交；仓库里也不会放任何示例密钥文件，请不要把带真实 Key 的同名文件放进版本库。
 
+凭证文件也支持 Windows DPAPI 加密（首行标记 `OCSDPAPI1`，正文 base64 密文），读取侧自动识别密文、兼容明文（明文只提示一行「建议迁移」）。手动迁移：`py -3.11 src\credentials.py --migrate`；非 Windows 平台会明确提示跳过，不会崩溃或改写文件。
+
 ## 目录结构
 
 ```
@@ -127,6 +129,8 @@ tools/build_ruler.py 从完整题库重建指纹尺子
 - **默认开启**，在 `src/providers_config.json` 里排在 `tiku` 之前；`answer_memory` 人工记忆仍保持最高优先级。
 - **怎么关**：把 `src/providers_config.json` 中 `local_bank` 的 `enabled` 改为 `false`；或设环境变量 `OCS_LOCAL_BANK=0` 应急关闭（不改配置文件）。关闭后链路与该源接入前逐项一致，自动回退到 tiku/模型。
 - **只读不写**：命中只返回答案，不写记忆库、不改 `verify`、不进错题本；它与尺子同源，因此不充当“独立第二票”去和尺子互证。
+
+错题本「订正答案」默认只改错题本、不写记忆库（防误点）。如需写回，在 `src/wrongbook_config.json` 写 `{"memory_feedback": true}` 或设环境变量 `OCS_WB_MEMORY_FEEDBACK=1`；打开后走 `answer_memory.human_correct`（verify=人工判系统对），10 秒内撤销会同步回退记忆库。
 
 ## 可选：把告警推到邮箱
 

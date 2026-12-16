@@ -13,6 +13,7 @@ v5 针对 250 道真题盲测暴露的 5 道错题：
 主谓一致、副词、一般过去时、完成时/被动、by + 反身代词。判不准一律 None。
 """
 import re
+from functools import lru_cache
 
 IRREG_COMP = {
     "good": ("better", "best"), "well": ("better", "best"),
@@ -176,6 +177,7 @@ def rule_article(sent, opts):
     return None
 
 
+@lru_cache(maxsize=None)
 def _variants(key):
     """把搭配左词生成可能的词形（含单三/过去式/进行时/被动）"""
     out = {key}
@@ -184,13 +186,20 @@ def _variants(key):
         for i, w in enumerate(parts):
             for v in _variants(w):
                 out.add(" ".join(parts[:i] + [v] + parts[i + 1:]))
-        return out
+        return frozenset(out)
     out |= {key + "s", key + "es", key + "ed", key + "d", key + "ing", key[:-1] + "ing"}
     if key.endswith("y"):
         out |= {key[:-1] + "ied", key[:-1] + "ies"}
     if len(key) > 2 and key[-1] not in "aeiou" and key[-2] in "aeiou" and key[-3] not in "aeiou":
         out |= {key + key[-1] + "ed", key + key[-1] + "ing"}   # refer → referred
-    return out
+    return frozenset(out)
+
+
+@lru_cache(maxsize=None)
+def _form_re(form):
+    """动态词形正则缓存：不缓存的话每次 finditer 都重写 re 内部 512 槽缓存，
+    把整站其它 re.search 一起挤到反复重编译（实测占单题本地耗时的八成）。"""
+    return re.compile(r"(?<![a-z])" + re.escape(form) + r"(?![a-z])")
 
 
 def rule_prep(sent, opts):
@@ -207,7 +216,7 @@ def rule_prep(sent, opts):
         if key == "angry":
             continue
         for form in _variants(key):
-            for m in re.finditer(r"(?<![a-z])" + re.escape(form) + r"(?![a-z])", s):
+            for m in _form_re(form).finditer(s):
                 if "␣" in s[m.end():m.end() + 20]:
                     return _pick(opts, prep)
     if re.search(r"important\s+____\s+(us|me|you|them|him|her)\b", sent, re.I):

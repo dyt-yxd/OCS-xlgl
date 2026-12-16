@@ -924,7 +924,9 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception:
                     items = []
             data = json.dumps({"items": items, "stats": stats,
-                               "last_action": last_action},
+                               "last_action": last_action,
+                               "memory_feedback": bool(wrongbook.memory_feedback_enabled())
+                               if wrongbook is not None else False},
                               ensure_ascii=False).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -937,7 +939,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         """错题本动作（裁决队列语义）：
-        /api/wrongbook/fix      订正答案：写 memory（verify=人工判系统对）→ 卡片 fixed
+        /api/wrongbook/fix      订正答案：默认只改错题本；开关打开才写 memory（verify=人工判系统对）→ fixed
         /api/wrongbook/dismiss  机器没错（题库/尺子错）→ 卡片 dismissed
         /api/wrongbook/restart  已订正/误报拉回待裁决
         /api/wrongbook/undo     撤销上一步（10 秒内）
@@ -959,7 +961,7 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             payload = {}
         fid = payload.get("id")
-        ok, err, key = False, None, None
+        ok, err, key, wrote = False, None, None, False
         if wrongbook is not None:
             try:
                 book = wrongbook.WrongBook()
@@ -971,6 +973,7 @@ class Handler(BaseHTTPRequestHandler):
                 elif p.endswith("/fix"):
                     r = book.fix(fid, payload.get("answer"), ans_text=payload.get("ans_text"))
                     ok, err, key = bool(r.get("ok")), r.get("error"), r.get("key")
+                    wrote = bool(r.get("memory_written"))
                 elif p.endswith("/dismiss"):
                     ok = book.dismiss(fid, note=payload.get("note") or "") is not None
                 elif p.endswith("/restart"):
@@ -983,7 +986,7 @@ class Handler(BaseHTTPRequestHandler):
                     ok = book.remove(fid)
             except Exception as e:
                 ok, err = False, "%s: %s" % (type(e).__name__, str(e)[:120])
-        data = json.dumps({"ok": ok, "error": err, "key": key},
+        data = json.dumps({"ok": ok, "error": err, "key": key, "memory_written": wrote},
                           ensure_ascii=False).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "application/json; charset=utf-8")

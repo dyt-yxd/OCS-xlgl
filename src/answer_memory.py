@@ -695,10 +695,28 @@ def human_correct(stem, opts, answer, ans_text=None, source="错题本"):
 
     返回 dict：{"ok": bool, "key": str, "before": {"answer","verify"} | None, "error": ...}
     before 是给调用方留痕用的（原答案要写进错题本备注，撤销时还得改回去）。
+
+    字母答案（A / ABD …）且调用方没给 ans_text 时，按传入 opts 的原始顺序把字母换成
+    清理后的选项文本（多选用 "|" 拼接）一并写入 ans_text：指纹里的选项是排序过的，
+    不存内容的话 recall 的 _remap 还原不出顺序，这条订正永远命中不了。字母越界或
+    opts 缺失直接返回 ok=False，不写半条。调用方给了 ans_text 的原样保留；非字母答案
+    不补 ans_text，行为与旧版一致。
     """
     if answer is None or str(answer).strip() == "":
         return {"ok": False, "error": "答案为空", "key": None, "before": None}
     key, c_stem, c_opts = fingerprint(stem, opts)
+    _a = str(answer).strip().upper()
+    if _LETTER_ANS.match(_a) and (ans_text is None or str(ans_text).strip() == ""):
+        _raw = [clean_text(o) for o in (opts or [])]
+        _idxs = [ord(ch) - 65 for ch in _a]
+        if not _raw:
+            return {"ok": False, "key": key, "before": None,
+                    "error": "答案 %s 是字母，但没有可用的选项，无法换算 ans_text，未写入" % _a}
+        if any(i < 0 or i >= len(_raw) for i in _idxs):
+            return {"ok": False, "key": key, "before": None,
+                    "error": "答案字母 %s 超出选项范围（共 %d 项），未写入" % (_a, len(_raw))}
+        # 与 remember() 同口径：按字母序存内容；_remap 只看内容不看顺序
+        ans_text = "|".join(_raw[i] for i in sorted(_idxs))
     opts_j = json.dumps(c_opts, ensure_ascii=False)
     now = _now()
     with _LOCK:

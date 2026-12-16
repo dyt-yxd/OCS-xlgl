@@ -136,7 +136,7 @@ tools/build_ruler.py 从完整题库重建指纹尺子
 }
 ```
 
-`url` 用 apprise 的写法，三处最容易漏：主机后面那个 `/` 路径段、`?to=` 收件人、`&from=` 发件人。缺任何一处 apprise 直接拒收。
+`url` 用 apprise 的写法，三处最容易漏：主机后面那个 `/` 路径段、`?to=` 收件人、`&from=` 发件人。缺任何一处 apprise 直接拒收。QQ 邮箱必须带 `from=`，且要等于登录的 QQ 邮箱，如 `mailtos://QQ号:授权码@smtp.qq.com?to=QQ号@qq.com&from=QQ号%40qq.com`（`@` 写成 `%40`）；漏了会被 QQ 的 SMTP 拒并报 `501 Mail from address must be same as authorization user`。
 
 **填错了不会报错，只会静默失败**——程序照常答题，邮件一封不发，原因只落在日志里，两种样子：
 

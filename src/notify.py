@@ -9,13 +9,17 @@
 
 配置样例（notify_config.json）：
     {
-      "url": "mailtos://123456:你的16位授权码@smtp.qq.com",
+      "url": "mailtos://QQ号:授权码@smtp.qq.com?to=QQ号@qq.com&from=QQ号%40qq.com",
       "triggers": {"pool_exhausted": true, "breaker_open": true,
                    "balance_low": true, "batch_done": true},
       "dedup_sec": 600,
       "timeout": 10,
       "balance_threshold": 10
     }
+
+  QQ 邮箱的样例必须带 from=：QQ 的 SMTP 要求信封发件地址等于登录账号，apprise 不给
+  from 时默认拼成 账号@smtp.qq.com，会被拒并报 501 Mail from address must be same as
+  authorization user。URL 里的 @ 写成 %40，即 from=QQ号%40qq.com（to= 也要写全收件人地址）。
 
 用法：
     py -3.11 答题系统/notify.py --test                  # 读配置发一封测试邮件

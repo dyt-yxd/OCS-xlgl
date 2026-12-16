@@ -58,6 +58,9 @@ TIKU_DIR = os.path.join(BASE, "题库", "tikuAdapter")
 TIKU_EXE = os.path.join(TIKU_DIR, "tikuAdapter.exe")
 TIKU_PORT = 8060
 TIKU_ADAPTER_URL = "http://127.0.0.1:%d" % TIKU_PORT
+# tikuAdapter 上游把监听地址写死 0.0.0.0:8060（main.go 里 server.Run("0.0.0.0:8060")），
+# 不认 --host/--addr 参数，也不能改 exe。只能靠 Windows 防火墙挡住入站，只留本机可用。
+TIKU_FW_RULE = "ocs-tikuAdapter-deny-in"
 # 主服务写出的可选凭证文件（统一放包根目录，代码在「程序」子目录，其 credentials 会找上一级）
 DEEPSEEK_KEY_PATH = os.path.join(BASE, "deepseek_key.txt")
 YANXI_TOKEN_PATH = os.path.join(BASE, "yanxi_token.txt")
@@ -949,12 +952,36 @@ class Wizard(tk.Tk):
         except Exception:
             return False
 
+    def ensure_tiku_firewall_rule(self):
+        """给 tikuAdapter 补一条入站禁止规则（规则名 ocs 前缀），需管理员权限。
+
+        没有权限或命令失败只打一行日志，不阻断启动；已有同名规则不重复建。
+        只挡别的机器连进来；本机 127.0.0.1 调 8060 不受影响。
+        """
+        if os.name != "nt":
+            return
+        ps = (
+            "if (-not (Get-NetFirewallRule -DisplayName '%s' -ErrorAction SilentlyContinue)) { "
+            "New-NetFirewallRule -DisplayName '%s' -Direction Inbound -Program '%s' "
+            "-Action Block -Profile Any -Enabled True | Out-Null }" % (TIKU_FW_RULE, TIKU_FW_RULE, TIKU_EXE)
+        )
+        try:
+            r = subprocess.run(
+                ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                timeout=20, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            if r.returncode != 0:
+                print("[免费题库] 防火墙入站规则未建立（需管理员），跳过:", TIKU_FW_RULE)
+        except Exception as e:
+            print("[免费题库] 防火墙入站规则跳过:", e)
+
     def start_tiku_adapter(self):
         """启动 tikuAdapter（8060），返回是否就绪；不支持的平台不阻断主流程。"""
         if not self.tiku_available():
             return True
         if self.tiku_ready():
             return True
+        self.ensure_tiku_firewall_rule()
         try:
             self.tiku_proc = subprocess.Popen(
                 [TIKU_EXE], cwd=TIKU_DIR,

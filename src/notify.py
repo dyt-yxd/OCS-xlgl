@@ -25,6 +25,11 @@
     py -3.11 答题系统/notify.py --test                  # 读配置发一封测试邮件
     py -3.11 答题系统/notify.py --test --url mailtos://...# 临时覆盖 URL
     py -3.11 答题系统/notify.py --test --sync           # 同步发送，直接看返回值
+
+测试与 git 钩子禁发信：设环境变量 OCS_NOTIFY_DISABLE=1 后，notify() 入口直接返回
+False（计入 skipped，记一条 debug 日志），不发信也不碰 SMTP / apprise。未设该变量
+时行为不变；测试夹具、pre-commit 钩子（guard_variant_check.py 等）在调用 python 前
+统一设置它，防止跑测试/提交时真的发出告警邮件或改动 notify_state.json。
 """
 import argparse
 import json
@@ -39,6 +44,7 @@ CONFIG_PATH = os.environ.get("OCS_NOTIFY_CONFIG") or os.path.join(MODULE_DIR, "n
 DEFAULT_TIMEOUT = 10          # 硬超时上限（工单要求 <=10s）
 DEFAULT_DEDUP_SEC = 600       # 同类事件 10 分钟内只发一次
 DEFAULT_BALANCE = 10.0        # 余额阈值（元），低于它告警
+DISABLE_ENV = "OCS_NOTIFY_DISABLE"   # 设 1/true 等：测试/钩子模式下禁发信
 
 # 事件 -> (中文名, 主题标签)。主题固定带标签，收到 4 封时一眼能分辨是哪类事件。
 EVENTS = {
@@ -113,6 +119,11 @@ def _worker(url, title, body, timeout, event):
         log.warning("发送失败（不影响主链路） %s", event or title)
 
 
+def _is_disabled():
+    """OCS_NOTIFY_DISABLE=1/true/yes/on 时为 True（测试与 git 钩子禁发信）。"""
+    return os.environ.get(DISABLE_ENV, "").strip().lower() in ("1", "true", "yes", "on")
+
+
 def notify(event, subject=None, body="", url=None, dedup=True, blocking=False,
            cfg=None, timeout=None):
     """发一条通知。默认异步：立即返回"是否已排队"，不阻塞调用方。
@@ -121,9 +132,15 @@ def notify(event, subject=None, body="", url=None, dedup=True, blocking=False,
     subject  : 主题；给 None 时用 EVENT 中文名
     body     : 正文
     dedup    : 同类事件是否走 10 分钟去重
-    返回 True 表示已排队/已发送成功；False 表示没配置、被去重、或被 triggers 关掉。
+    返回 True 表示已排队/已发送成功；False 表示没配置、被去重、被 triggers 关掉，
+    或环境变量 OCS_NOTIFY_DISABLE=1 禁用了发信（计入 skipped，记 debug 日志）。
     """
     cfg = cfg if cfg is not None else load_config()
+    if _is_disabled():
+        with _LOCK:
+            _STATS["skipped"] += 1
+        log.debug("%s 已设置，跳过通知 %s", DISABLE_ENV, event)
+        return False
     if not cfg.get("triggers", {}).get(event, True):
         with _LOCK:
             _STATS["skipped"] += 1
@@ -220,6 +237,9 @@ def main(argv=None):
         return 1
     ok = notify(a.event, subject=a.subject, body=a.body, url=url, dedup=False,
                 blocking=True, cfg=cfg)
+    if _is_disabled():
+        print("已禁用（%s），未发送 → %s" % (DISABLE_ENV, url.split("@")[-1]))
+        return 1
     print("发送%s → %s" % ("成功" if ok else "失败", url.split("@")[-1]))
     return 0 if ok else 1
 

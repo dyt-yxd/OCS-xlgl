@@ -145,6 +145,8 @@ tools/build_ruler.py 从完整题库重建指纹尺子
 
 余额提醒只在「正常 → 低于阈值」跨越时发一次，状态存在 `src/notify_state.json`，重启不重复发；余额回到阈值以上自动复位；改了通知配置会重新提醒一次。想立刻重收一封，删掉 `notify_state.json` 再启动。
 
+测试与 git 钩子不要发真信：设环境变量 `OCS_NOTIFY_DISABLE=1` 后，`notify()` 入口直接返回 `False`（计入 skipped，只记一条 debug 日志），不碰 SMTP 也不改 `notify_state.json`；不设该变量时行为不变。`py -3.11 src/notify.py --test --sync` 同理，设了变量会输出「已禁用（OCS_NOTIFY_DISABLE），未发送」而不是「发送成功」。
+
 ## 已知限制
 
 - 需要自己申请模型 Key，不内置任何额度

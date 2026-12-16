@@ -35,6 +35,9 @@ src/notify_state.json.tmp
 htmlcov/
 .pytest_cache/
 .ruff_cache/
+ruff_cache/
+# 公开仓 src 下运行时会生成的本地残库（answer_memory.py 建库于运行目录）
+src/*.db
 
 # ---- 题库数据（体积大且涉及版权，只留指纹尺子）----
 *.jsonl

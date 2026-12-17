@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OCS 小管家 · 安装向导</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="bg" aria-hidden="true">
+    <span class="glow glow-a"></span>
+    <span class="glow glow-b"></span>
+    <span class="glow glow-c"></span>
+  </div>
+
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark">OCS</span>
+        <span class="brand-sub">小管家</span>
+        <span class="brand-view" id="viewName">安装向导</span>
+      </div>
+      <nav class="stepper" id="stepper" aria-label="安装步骤"></nav>
+    </header>
+
+    <main class="view" id="view" tabindex="-1">
+      <div class="loading" id="loading">正在连接本地向导…</div>
+    </main>
+
+    <footer class="footer" id="footer"></footer>
+  </div>
+
+  <div class="toast" id="toast" role="alert" hidden></div>
+
+  <div class="fatal" id="fatal" hidden>
+    <div class="fatal-card card">
+      <h2>向导暂时无法继续</h2>
+      <p id="fatalText"></p>
+      <p class="muted">请关闭这个窗口，重新双击「安装向导」入口。如果仍然打不开，请双击同目录的旧版入口并加 --tk 参数。</p>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

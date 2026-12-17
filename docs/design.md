@@ -3567,3 +3567,84 @@ CTRL_STATE = os.path.join(TEST_ROOT, "_主控状态.json")
 - 本轮不修改 `answer_memory.db` 等活库，测试全部使用临时目录/内存数据；五道真题的引擎与 `decide()` 集成输出为 Q2=D、Q3=D、Q16=ABCD、Q17=ABC、Q26=错。
 - 2026-12-17 第十三轮在临时副本上只读回放五道真题，输出与上述一致（Q2/Q3 带低置信与题库冲突标注，Q26 带线性可分收敛依据），回放记录见 `交付物\第十三轮回放记录.json`；全程未访问或写入活库。
 - `答题系统\规则\` 目录随两个交付包整体同步；`测试\repack.py` 的 `CORE` 已补入 `exam_strategy.py`，避免打包漏新模块。
+
+---
+
+# 第十九章 · 2026-12-17 安装向导 B 方案：本地 Web 向导（深蓝单主题）
+
+## 19.1 目标与边界
+
+把安装向导从 tkinter 改成“本机 HTTP 服务 + 浏览器页面”的 B 方案。目标只有三件事：界面更现代、默认能用独立窗口打开、旧流程一步不丢。明确不做：多主题切换、黑金主题、新依赖、CDN/联网字体、业务逻辑重写。
+
+- 只做深蓝单主题，色值沿用现有体系：`#0B1220` 背景、`#0E1626` 顶栏、`#131C2E` 卡片、`#1B2740` 悬停、`#243149` 描边、`#22D3EE` 主按钮、`#E6EDF7` 正文、`#8FA3BF` 次要文字；只在层次、透明度、光晕、圆角、间距、动效上细调。
+- 仍为十步：欢迎 / 自检 / 依赖 / 模式 / 拿 Key / 填 Key / 高级 / 确认 / 启动 / 完成，并保留控制台；流程、文案语义、按钮去向一律沿用旧向导。
+- 只用 Python 标准库；前端为纯原生 HTML/CSS/JS。
+- 旧 tkinter 向导完整保留：`install_wizard.py --tk` 强制旧界面，Web 启动失败自动退回旧界面。
+
+## 19.2 架构：一个薄服务层 + 复用旧业务
+
+新增两个组件：
+
+- `wizard_server.py`：本地 HTTP 服务与业务桥。
+- `向导界面\`：`index.html` + `style.css` + `app.js`。
+
+`install_wizard.py` 的入口逻辑改为：默认导入 `wizard_server` 并调用 `run(entry_mode)`；带 `--tk` 直接走旧 `Wizard(...).mainloop()`；`run()` 抛异常时把原因写进 `向导启动日志.txt` 并回落旧 tkinter。旧 `Wizard` 的页面、控制台和线程模型没有删除或改写。
+
+`wizard_server.py` 里的 `WizardBackend` 不重新实现业务，而是 `object.__new__(install_wizard.Wizard)` 绕过 Tk 初始化后直接复用旧方法：`_port_state`、`_net_ok`、`status_ok`、`panel_ok`、`panel_start/panel_stop`、`tiku_available`、`start_tiku_adapter/stop_tiku_adapter`、`_kill_by_port`、`_save_state`、`_read_optional/_write_optional`、`_with_fw_notice`。新代码只负责状态快照、后台线程和 JSON 包装；防火墙、免费题库、网页控制台、启动/停止顺序仍以旧实现为唯一来源。
+
+服务端使用 `ThreadingHTTPServer`，固定绑定 `("127.0.0.1", 0)`，由系统分配随机空闲端口；每次启动生成一次性 `secrets.token_urlsafe(32)`，不落盘、不跨进程复用。Windows 下优先用 `msedge.exe --app=URL --window-size=1000,700` 打开无地址栏独立窗口，并给临时 user-data-dir；找不到 Edge 或启动失败时退回系统默认浏览器。`run()` 监听窗口进程退出，或收到 `/api/shutdown` 后关闭服务、清理临时 profile。
+
+## 19.3 安全门
+
+- 所有 `/api` 请求必须带 token（请求头 `X-Wizard-Token` 或 query `?token=`）；缺失或错误一律返回 `401`，比较使用 `hmac.compare_digest`。
+- 服务只接受本机客户端地址、`127.0.0.1/localhost` 的 Host 和同端口本机 Origin；不满足返回 `403`。这样即使本机浏览器打开了恶意网页，也拿不到 API 能力。
+- 静态文件只按 `UI_FILES` 白名单提供，无目录遍历；响应带 CSP（`script-src 'self'`、`connect-src 'self'` 等）、`nosniff`、`no-referrer`、`no-store`。`/api` 之外的未知路径返回 404。
+- POST 请求体上限 1 MB，非 JSON 返回 400；`/api/state` 不返回 Key 明文，只返回 `key_set`、`key_path`、`key_file_exists`。
+
+## 19.4 API 清单
+
+| 端点 | 方法 | 作用 |
+|---|---|---|
+| `/api/state` | GET | 入口、当前页、模式、端口、Key 是否已填、凭证/程序目录状态、启动/安装/控制台快照 |
+| `/api/checks` | GET / POST | 读六项自检结果；POST 触发后台自检 |
+| `/api/install` | GET / POST | 读 Pillow 安装状态与日志；POST 启动安装 |
+| `/api/mode` | POST | 设置 `local` / `full` |
+| `/api/verify` | POST | 校验智谱 Key（空 Key 不发请求） |
+| `/api/advanced` | GET / POST | 读/写 DeepSeek Key、言溪 Token 两个可选文件；传空字符串即删除 |
+| `/api/launch` | GET / POST | 读启动状态；POST 后台启动 smart_relay（必要时代起免费题库）并写 `.wizard_state.json` |
+| `/api/console/status` | GET | 探测并返回 8765/8770 状态 |
+| `/api/console/start` | POST | `--console` 入口的自动启动：tiku → relay → panel，可选打开 8770 |
+| `/api/console/stop` | POST | 按旧控制台顺序停止：`/shutdown` → tiku → panel → 按端口兜底 |
+| `/api/console/open` | POST | 打开网页控制台，必要时先拉起 8770 |
+| `/api/open` | POST | 打开注册页 / 3D 沙盘 / 网页控制台 |
+| `/api/reconfigure` | POST | 删除安装状态，回到第 0 页 |
+| `/api/shutdown` | POST | 关闭本次 Web 向导服务 |
+
+控制台页的「启动服务」仍按旧语义：relay 没起时跳回第 8 页走启动流程，而不是直接调 `/api/console/start`；只有 `--console` 入口自动启动才使用后者。这一点在实现时专门与旧 `console_start` 对齐。
+
+## 19.5 前端设计约束
+
+- 视觉：深蓝单主题；字体栈 Segoe UI / PingFang SC / Microsoft YaHei UI；字号收敛为 32/24/18/15/13/11 六档；间距走 8pt 栅格；圆角 10/14/20 三档。
+- 质感：卡片使用 `rgba(255,255,255,0.04)` 玻璃底 + 1px `rgba(255,255,255,0.08)` 描边；深蓝底上有极低透明度青蓝径向光斑缓慢漂移，`prefers-reduced-motion: reduce` 下全部停住。
+- 顶部改为十节点分段进度条：节点圆点 + 连接线，已完成段青蓝渐变，当前节点带脉冲光晕；不显示跨页大标题以外的多余导航。
+- 按钮分三级：主按钮青蓝渐变、次按钮玻璃态、文字按钮。hover 上浮 1px 并加光晕，active 回弹，禁用态降透明；过渡控制在 120–240ms。
+- 自检页在 1000×700 视口下六项必须一屏看全；“重新检测”放页头右侧，卡片只承载列表；依赖页日志框、控制台页动作区均按同样高度预算压缩。
+- 文案与去向逐页沿用旧向导：如“本地模式不写 Key”“留空即可跳过”“服务已经在后台运行，关掉这个窗口不会影响它”等均按旧语义保留。
+
+## 19.6 验收与结果
+
+- 新增 `测试\单元测试\test_wizard_server.py` 14 项：token 缺失/错误 401、query token、只绑 127.0.0.1、非本机 Host/Origin 403、静态 UI 免 token、mode/advanced 临时目录往返、快照与 400/405、reconfigure、假 relay 启动并写 state、无程序目录时返回人话错误、入口模式/强制页、Edge app 命令、Edge 启动失败回退默认浏览器。所有写文件用例均把 `iw.BASE`、`STATE_PATH`、`KEY_PATH`、`DEEPSEEK_KEY_PATH`、`YANXI_TOKEN_PATH` 等重定向到 `tmp_path`。
+- 全量 `py -3.11 -m pytest -q` 为 **293 passed**（基线 279 + 新增 14，只增不减）；`py -3.11 -m ruff check 答题系统` 为 `All checks passed!`。
+- 在临时目录里用假 relay 与假 Key 实跑四组流程：联网增强完整十步（Key 校验用假 Key 实测到智谱 401，未使用真实 Key）、本地模式跳过 Key 直达高级页、`--console` 控制台启动/停止、异常态（无网 / 端口被占 / 缺 Pillow）；四组 pageerror 与 console.error 均为空。
+- 视觉验收 19 张截图保存在 `交付物\向导改版验收\`，覆盖欢迎、自检、依赖、模式、拿Key、填Key（含校验失败态）、高级、确认、启动、完成、控制台（运行中/已停止）、本地模式跳过 Key/确认/完成、异常自检/依赖/填Key。最终一轮 `验收数据.json` 的四组横向/纵向溢出检测均为空。截图方式为 Playwright 驱动 Edge（headless，CSS 视口 1000×700，2x 像素），不是 PrintWindow；每张已人工目视核对，无错位、无横向溢出、无遮挡。
+- 对比度按 WCAG 2.x 亮相对比度计算：正文 `#E6EDF7` 在背景/卡片/悬停/顶栏为 15.89/14.45/12.63/15.34；次要 `#8FA3BF` 为 7.27/6.62/5.78/7.03；青蓝 `#22D3EE` 10.36/9.42/8.24/10.01；绿/黄/红在卡片上为 8.86/10.20/6.16；主按钮文字 `#04121A` 在 `#22D3EE` 为 10.50、在 `#3B82F6` 为 5.16。全部达到 AA（≥4.5:1）。
+- 旧界面兜底：`py -3.11 install_wizard.py --tk --wizard` 实测进程存活，主窗口标题为“OCS 小管家 · 安装向导”。
+- 测试前后五项红线哈希只读核对：`answer_memory.db`、`tiku.db`、`bank_ruler.json`、`_尺子.json` 四项不变；`我的答题系统设计介绍.pdf` 因本文件新增章节并重建而按预期更换新哈希。全程未写活库、未读/打印凭证内容。
+- 打包：`测试\repack.py` 的 `ROOT_FILES` 增加 `wizard_server.py`，新增 `sync_ui()` 把 `向导界面\` 三件套同步进两个包根，并在 zip 校验里比对服务端与前端每个文件的 SHA256；`PURGE_IN_PACKAGE` 增补凭证名与 `tiku.db` 系列作为防误放保险。两次 repack 的 zip 字节哈希一致，包内无凭证/备份/题库数据库。
+
+## 19.7 未决事项
+
+- W1 午夜青主题替换本轮只登记不改色值；W3 安装小程序化仍待拍板（B 方案已含 Edge `--app` 独立窗口，PyInstaller/标准 setup.exe 不在本轮）。
+- macOS 上本次只保证代码路径回退默认浏览器；未在真 Mac 上实机验证 Web 向导。
+- 截图与实跑结果仅在本机、临时目录、假 relay/假 Key 条件下取得；真正联网 Key 成功校验与用户机器上的 Edge 版本差异待用户验货时确认。
+- 所有提交只留在本地，未 push、未上传 Release；等用户验货点头后再单独推送。

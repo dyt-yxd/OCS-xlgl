@@ -8,7 +8,9 @@
     强制从第一步开始走安装向导（自检 → 装依赖 → 选模式 → 拿 Key → 填写 → 启动）。
   - 不带参数运行：按 .wizard_state.json 自动判断（已安装进控制台，否则进向导）。
 
-只用 Python 标准库（tkinter），不引入任何额外依赖。
+默认界面是本地 Web 向导（wizard_server.py + 向导界面/，B 方案）。
+带 --tk 可强制旧 tkinter 界面；Web 向导启动失败时也会自动退回旧界面。
+旧界面代码完整保留，只用 Python 标准库，不引入任何额外依赖。
 """
 
 import json
@@ -1736,6 +1738,19 @@ def main():
         entry_mode = "wizard"
     else:
         entry_mode = "auto"
+    # B 方案：默认走本地 Web 向导（独立窗口/默认浏览器）。
+    # --tk 强制旧界面；Web 启动失败也自动退回旧 tkinter 界面，保证安装不中断。
+    if "--tk" not in args:
+        try:
+            import wizard_server
+            wizard_server.run(entry_mode=entry_mode)
+            return
+        except Exception as exc:
+            try:
+                with open(LOG_PATH, "a", encoding="utf-8") as f:
+                    f.write("[Web向导] 启动失败，回退 tkinter：%s\n" % exc)
+            except Exception:
+                pass
     app = Wizard(entry_mode=entry_mode)
     app.mainloop()
 

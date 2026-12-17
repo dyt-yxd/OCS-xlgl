@@ -34,13 +34,13 @@
     --raw-ok:#66cc90; --raw-bad:#cc6677;
     --raw-light:rgba(233,110,58,.10); --raw-shadow-lg:0 24px 60px rgba(0,0,0,.6);
   }
-  body[data-theme="midnight"]{
-    --raw-bg:#04100f; --raw-surface:#0a1c1a; --raw-surface-2:#0f2421;
-    --raw-line:#153029; --raw-line-2:#20463a;
-    --raw-text:#e8f5f1; --raw-text-dim:#7fa39b; --raw-text-faint:#748e88;
-    --raw-accent:#37b992; --raw-accent-2:#59b3c5;
+  body[data-theme="abyss"], body[data-theme="midnight"]{
+    --raw-bg:#08090d; --raw-surface:#101319; --raw-surface-2:#171b23;
+    --raw-line:#232833; --raw-line-2:#333a49;
+    --raw-text:#e9ecf2; --raw-text-dim:#8b93a3; --raw-text-faint:#828a97;
+    --raw-accent:#7b93b8; --raw-accent-2:#9aa8c4;
     --raw-ok:#66cc90; --raw-bad:#cc6677;
-    --raw-light:rgba(55,185,146,.09); --raw-shadow-lg:0 24px 60px rgba(0,0,0,.6);
+    --raw-light:rgba(123,147,184,.10); --raw-shadow-lg:0 24px 60px rgba(0,0,0,.6);
   }
 
   /* 2. 语义层 */
@@ -78,7 +78,7 @@
 
   .head{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--s2)}
   h1{font-size:22px;margin:0 0 4px;font-weight:600;letter-spacing:-.01em}
-  h1 .a{color:var(--accent)}
+  h1 .a{color:var(--text)}
   .meta{color:var(--text-dim);font-size:13.5px;margin-bottom:var(--s3);max-width:760px}
   .themes{display:flex;gap:6px;flex:none;padding-top:4px}
   .themes button{width:20px;height:20px;padding:2px;border-radius:50%;border:2px solid transparent;
@@ -89,7 +89,7 @@
   .t-aurora i{background:linear-gradient(135deg,#3ca2dd,#7783cf)}
   .t-porcelain i{background:linear-gradient(135deg,#fff,#186c91);border:1px solid #d5d5cd}
   .t-magma i{background:linear-gradient(135deg,#e96e3a,#deb554)}
-  .t-midnight i{background:linear-gradient(135deg,#37b992,#59b3c5)}
+  .t-abyss i{background:linear-gradient(135deg,#7b93b8,#9aa8c4)}
 
   .bar{display:flex;flex-wrap:wrap;gap:var(--s1);align-items:center;margin-bottom:var(--s3)}
   .stats{display:flex;gap:6px;flex-wrap:wrap}
@@ -102,8 +102,8 @@
     border:1px solid var(--line-strong);background:transparent;color:var(--text-dim);
     transition:background var(--d-fast) var(--ease),color var(--d-fast) var(--ease),border-color var(--d-fast) var(--ease)}
   button:hover{background:var(--surface-2);color:var(--text);border-color:var(--line-strong)}
-  button.primary{background:var(--accent-soft);color:var(--accent);border-color:transparent}
-  button.primary:hover{background:color-mix(in srgb,var(--accent) 22%,transparent);color:var(--accent)}
+  button.primary{background:var(--accent);color:var(--bg);border-color:transparent}
+  button.primary:hover{background:var(--accent);color:var(--bg);border-color:var(--line-strong)}
   button.good{color:var(--ok-ink);border-color:color-mix(in srgb,var(--ok) 40%,transparent)}
   button.good:hover{background:color-mix(in srgb,var(--ok) 12%,transparent);color:var(--ok-ink)}
   button.bad{color:var(--bad-ink);border-color:color-mix(in srgb,var(--bad) 40%,transparent)}
@@ -190,7 +190,7 @@
       <button class="t-aurora on" data-t="aurora" title="极光"><i></i></button>
       <button class="t-porcelain" data-t="porcelain" title="瓷白"><i></i></button>
       <button class="t-magma" data-t="magma" title="熔岩"><i></i></button>
-      <button class="t-midnight" data-t="midnight" title="午夜青"><i></i></button>
+      <button class="t-abyss" data-t="abyss" title="子夜"><i></i></button>
     </div>
   </div>
 
@@ -229,7 +229,10 @@
   const CLOSED_TEXT = {fixed:"已订正", dismissed:"误报"};
 
   /* ===== 主题 ===== */
+  const THEME_ALIAS = {midnight:'abyss'};
+  function normalizeTheme(t){ return THEME_ALIAS[t] || t; }
   function applyTheme(t){
+    t = normalizeTheme(t);
     document.body.dataset.theme = t;
     document.querySelectorAll('.themes button').forEach(b=>b.classList.toggle('on', b.dataset.t===t));
     try{ localStorage.setItem('ocs-theme', t); }catch(e){}

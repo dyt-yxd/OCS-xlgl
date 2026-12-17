@@ -3645,7 +3645,7 @@ CTRL_STATE = os.path.join(TEST_ROOT, "_主控状态.json")
 
 ## 19.7 未决事项
 
-- W1 午夜青主题替换本轮只登记不改色值；W3 安装小程序化仍待拍板（B 方案已含 Edge `--app` 独立窗口，PyInstaller/标准 setup.exe 不在本轮）。
+- W1 主题「午夜青 / midnight」已换为 `abyss`（子夜，P1 钢蓝灰 `#7b93b8`），保留 `midnight` 别名；三主题令牌未动；W3 安装小程序化仍待拍板（B 方案已含 Edge `--app` 独立窗口，PyInstaller/标准 setup.exe 不在本轮）。
 - macOS 上本次只保证代码路径回退默认浏览器；未在真 Mac 上实机验证 Web 向导。
 - 截图与实跑结果仅在本机、临时目录、假 relay/假 Key 条件下取得；真正联网 Key 成功校验与用户机器上的 Edge 版本差异待用户验货时确认。
 - 所有提交只留在本地，未 push、未上传 Release；等用户验货点头后再单独推送。

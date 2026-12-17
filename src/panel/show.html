@@ -40,13 +40,13 @@
     --raw-ok:#66cc90; --raw-bad:#cc6677;
     --raw-light:rgba(233,110,58,.10); --raw-shadow-lg:0 24px 60px rgba(0,0,0,.6);
   }
-  body[data-theme="midnight"]{
-    --raw-bg:#04100f; --raw-surface:#0a1c1a; --raw-surface-2:#0f2421;
-    --raw-line:#153029; --raw-line-2:#20463a;
-    --raw-text:#e8f5f1; --raw-text-dim:#7fa39b; --raw-text-faint:#748e88;
-    --raw-accent:#37b992; --raw-accent-2:#59b3c5;
+  body[data-theme="abyss"], body[data-theme="midnight"]{
+    --raw-bg:#08090d; --raw-surface:#101319; --raw-surface-2:#171b23;
+    --raw-line:#232833; --raw-line-2:#333a49;
+    --raw-text:#e9ecf2; --raw-text-dim:#8b93a3; --raw-text-faint:#828a97;
+    --raw-accent:#7b93b8; --raw-accent-2:#9aa8c4;
     --raw-ok:#66cc90; --raw-bad:#cc6677;
-    --raw-light:rgba(55,185,146,.09); --raw-shadow-lg:0 24px 60px rgba(0,0,0,.6);
+    --raw-light:rgba(123,147,184,.10); --raw-shadow-lg:0 24px 60px rgba(0,0,0,.6);
   }
 
   /* ---------- 2. 语义层（挂 body，否则拿不到原始色） ---------- */
@@ -111,11 +111,11 @@
   .t-aurora i{background:linear-gradient(135deg,#3ca2dd,#7783cf)}
   .t-porcelain i{background:linear-gradient(135deg,#fff,#186c91);border:1px solid #d5d5cd}
   .t-magma i{background:linear-gradient(135deg,#e96e3a,#deb554)}
-  .t-midnight i{background:linear-gradient(135deg,#37b992,#59b3c5)}
+  .t-abyss i{background:linear-gradient(135deg,#7b93b8,#9aa8c4)}
 
   .hero{padding:var(--s6) 0 var(--s5)}
   h1{font-size:52px;font-weight:400;letter-spacing:-.025em;line-height:1.1}
-  h1 em{font-style:normal;color:var(--accent)}
+  h1 em{font-style:normal;color:var(--text)}
   .lede{margin-top:var(--s3);max-width:660px;font-size:15px;line-height:1.95;color:var(--text-dim)}
   .lede b{color:var(--text);font-weight:500}
 
@@ -123,7 +123,7 @@
   .cell{background:var(--surface);border-radius:var(--r-lg);padding:var(--s3) var(--s3)}
   .cell .n{font-size:32px;font-weight:400;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
   .cell .n small{font-size:13.5px;color:var(--text-dim);margin-left:2px;font-weight:400}
-  .cell .n.grad{color:var(--accent)}
+  .cell .n.grad{color:var(--text)}
   .cell .c{margin-top:var(--s1);font-size:11.5px;color:var(--text-faint)}
 
   section{border-top:1px solid var(--line);padding:var(--s5) 0 var(--s2)}
@@ -133,7 +133,7 @@
 
   /* ---------- 滚动叙事：左侧六层，右侧管线联动 ---------- */
   .narr{display:grid;grid-template-columns:1.45fr .55fr;gap:var(--s5);align-items:start}
-  .narr-now{font-size:11.5px;color:var(--accent);margin-bottom:var(--s2);min-height:17px;font-weight:500}
+  .narr-now{font-size:11.5px;color:var(--text);margin-bottom:var(--s2);min-height:17px;font-weight:500}
   .steps{list-style:none;counter-reset:s}
   .steps li{padding:12px 0 12px 18px;position:relative;opacity:.62;transition:opacity var(--d-med) var(--ease)}
   .steps li + li{border-top:1px solid var(--line)}
@@ -157,7 +157,7 @@
   /* ---------- 三条安全设计：滚到时依次点亮 ---------- */
   .three{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
   .pt{background:var(--surface);border-radius:var(--r-lg);padding:var(--s3) var(--s3);position:relative;overflow:hidden}
-  .pt::after{content:"";position:absolute;left:0;top:0;height:2px;width:100%;background:var(--accent);
+  .pt::after{content:"";position:absolute;left:0;top:0;height:2px;width:100%;background:var(--line-strong);
     transform-origin:left center;transform:scaleX(0);transition:transform var(--d-slow) var(--ease)}
   .pt.lit::after{transform:scaleX(1)}
   .pt .t{font-size:13.5px;font-weight:600}
@@ -165,7 +165,7 @@
 
   .honest{background:var(--surface);border-radius:var(--r-lg);box-shadow:var(--e1);
     padding:var(--s3) var(--s3)}
-  .honest .t{font-size:12.5px;color:var(--accent);font-weight:600}
+  .honest .t{font-size:12.5px;color:var(--text-dim);font-weight:600}
   .honest p{font-size:12.5px;color:var(--text-dim);line-height:1.95;margin-top:10px}
   .honest p b{color:var(--text);font-weight:500}
 
@@ -235,10 +235,10 @@
       <div><b>OCS 小管家</b></div>
     </div>
     <div class="themes">
-      <button class="t-porcelain on" data-t="porcelain" title="瓷白"><i></i></button>
       <button class="t-aurora" data-t="aurora" title="极光"><i></i></button>
+      <button class="t-porcelain on" data-t="porcelain" title="瓷白"><i></i></button>
       <button class="t-magma" data-t="magma" title="熔岩"><i></i></button>
-      <button class="t-midnight" data-t="midnight" title="午夜青"><i></i></button>
+      <button class="t-abyss" data-t="abyss" title="子夜"><i></i></button>
     </div>
   </header>
 
@@ -360,7 +360,10 @@
 
 <script>
 /* ================= 主题 ================= */
+const THEME_ALIAS = {midnight:'abyss'};
+function normalizeTheme(t){ return THEME_ALIAS[t] || t; }
 function applyTheme(t){
+  t = normalizeTheme(t);
   document.body.dataset.theme = t;
   document.querySelectorAll('.themes button').forEach(b=>b.classList.toggle('on', b.dataset.t===t));
   try{ localStorage.setItem('ocs-theme', t); }catch(e){}

@@ -11,9 +11,9 @@
 
 这是个**本地运行、离线可用**的运维面板，不是营销页。气质取向是"仪表台"：安静、密、可扫读，靠信息层级和留白撑着，不靠光效。
 
-- 四套主题全部保留：`aurora`（极光，深色默认）、`porcelain`（瓷白，浅色）、`magma`（熔岩）、`midnight`（午夜青）。
+- 四套主题全部保留：`aurora`（极光，深色默认）、`porcelain`（瓷白，浅色）、`magma`（熔岩）、`abyss`（子夜，旧 `midnight` 的迁移别名）。
 - 背景是**单一平色** + 最多一处不超过 12% 不透明度的方向光（`radial-gradient(900px 360px at 18% 0%, var(--raw-light), transparent 70%)`）。工作区必须干净。
-- 强调色只有一个：每个主题一个 `accent`（`aurora` `#3ca2dd` / `porcelain` `#186c91` / `magma` `#e96e3a` / `midnight` `#37b992`）。**不做大面积渐变场、不做极光光球，壳上不出现第二个强调色。**
+- 强调色只有一个：每个主题一个 `accent`（`aurora` `#3ca2dd` / `porcelain` `#186c91` / `magma` `#e96e3a` / `abyss` `#7b93b8`）。**不做大面积渐变场、不做极光光球，壳上不出现第二个强调色。**
 - 不用装饰性纹理、不用暗角、不用扫描线。3D 页的 canvas 上不叠任何 CSS 滤镜或 `backdrop-filter`（每帧两次全屏合成，集显会掉到 30 帧以下）。
 - 字体一律系统栈：`"Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif`。不引外部字体、不引 CDN，包要能断网用。
 - `porcelain` 不加暖纸感、不换衬线字。浅色就保持中性偏冷的米白（`#f4f4ef`）+ 系统无衬线。
@@ -28,22 +28,24 @@
 
 `body[data-theme="<name>"]` 上，四套各一份。
 
-| 原始变量 | aurora | porcelain | magma | midnight |
+| 原始变量 | aurora | porcelain | magma | abyss |
 |---|---|---|---|---|
-| `--raw-bg` | `#070a10` | `#f4f4ef` | `#0d0705` | `#04100f` |
-| `--raw-surface` | `#0f1520` | `#ffffff` | `#160d09` | `#0a1c1a` |
-| `--raw-surface-2` | `#151d29` | `#fbfbf7` | `#1e120c` | `#0f2421` |
-| `--raw-line` | `#1e2834` | `#e3e3da` | `#2a1a12` | `#153029` |
-| `--raw-line-2` | `#2b3746` | `#cdcec2` | `#3b251a` | `#20463a` |
-| `--raw-text` | `#edf1f7` | `#14161a` | `#f5efea` | `#e8f5f1` |
-| `--raw-text-dim` | `#8b96a8` | `#5f6875` | `#a08d82` | `#7fa39b` |
-| `--raw-text-faint` | `#7e8692` | `#686e77` | `#8b7d76` | `#748e88` |
-| `--raw-accent` | `#3ca2dd` | `#186c91` | `#e96e3a` | `#37b992` |
-| `--raw-accent-2` | `#7783cf` | `#6d44a7` | `#deb554` | `#59b3c5` |
+| `--raw-bg` | `#070a10` | `#f4f4ef` | `#0d0705` | `#08090d` |
+| `--raw-surface` | `#0f1520` | `#ffffff` | `#160d09` | `#101319` |
+| `--raw-surface-2` | `#151d29` | `#fbfbf7` | `#1e120c` | `#171b23` |
+| `--raw-line` | `#1e2834` | `#e3e3da` | `#2a1a12` | `#232833` |
+| `--raw-line-2` | `#2b3746` | `#cdcec2` | `#3b251a` | `#333a49` |
+| `--raw-text` | `#edf1f7` | `#14161a` | `#f5efea` | `#e9ecf2` |
+| `--raw-text-dim` | `#8b96a8` | `#5f6875` | `#a08d82` | `#8b93a3` |
+| `--raw-text-faint` | `#7e8692` | `#686e77` | `#8b7d76` | `#828a97` |
+| `--raw-accent` | `#3ca2dd` | `#186c91` | `#e96e3a` | `#7b93b8` |
+| `--raw-accent-2` | `#7783cf` | `#6d44a7` | `#deb554` | `#9aa8c4` |
 | `--raw-ok` | `#66cc90` | `#3caa6a` | `#66cc90` | `#66cc90` |
 | `--raw-bad` | `#cc6677` | `#aa3c45` | `#cc6677` | `#cc6677` |
 | `--raw-warn` | `#ccaa66` | `#aa813c` | `#ccaa66` | `#ccaa66` |
-| `--raw-light` | `rgba(60,162,221,.10)` | `rgba(24,108,145,.07)` | `rgba(233,110,58,.10)` | `rgba(55,185,146,.09)` |
+| `--raw-light` | `rgba(60,162,221,.10)` | `rgba(24,108,145,.07)` | `rgba(233,110,58,.10)` | `rgba(123,147,184,.10)` |
+
+> 配色迁移（2026-12-17）：原 `midnight`（午夜青）已换为 `abyss`（子夜，钢蓝灰 accent `#7b93b8`），旧青绿值作废。别名双保险：CSS 里 `body[data-theme="midnight"]` 只作为与 `abyss` 并列的别名选择器，不复制色值；JS 里四页都有 `THEME_ALIAS`（`midnight → abyss`）与 `normalizeTheme`。读取 `ocs-theme` / `?theme=` 时把 `midnight` 归一为 `abyss` 并回写 localStorage，老值自动改写。3D 主题表 key 同步为 `abyss`；`THEME_3D.abyss.ground` 为 `0x2a3040`（2026-12-17 从 `0x2e3a50` 压暗一档，bloom / pipe 参数不变）。
 
 数据系列（柱状图/环形图/流程色）`--raw-d1`–`--raw-d5`，暗色三主题共用一套、porcelain 一套浅色：
 暗色 `#66a2cc #9066cc #cc6699 #cc8b66 #66cc9c`；porcelain `#3c7caa #6a3caa #aa3c73 #aa643c #339977`。
@@ -61,7 +63,7 @@
 | `--line` | `--raw-line` | 分隔线、1px 描边 |
 | `--line-strong` | `--raw-line-2` | 强分隔、可点元素描边 |
 | `--text` / `--text-dim` / `--text-faint` | 三级文字 | 主文 / 说明 / 辅助 |
-| `--accent` | `--raw-accent` | 主按钮、选中态、首要 KPI。**壳上唯一的强调色** |
+| `--accent` | `--raw-accent` | 主按钮、选中态、状态点 / 进度条 / 徽标、图表显式系列。**壳上唯一的强调色**；不再用于大号 KPI 数值 |
 | `--accent-2` | `--raw-accent-2` | **只用于图表系列第二条**。禁止出现在按钮、导航、标签、徽标等 UI 壳上 |
 | `--accent-soft` | `color-mix(in srgb, var(--accent) 14%, transparent)` | 选中底、hover 底 |
 | `--ok` / `--bad` / `--warn` | 语义绿 / 红 / 黄 | 状态点、色块、浅底徽章。语义色只承载含义，不做装饰 |
@@ -83,6 +85,15 @@
 - 小字（≤12.5px）对比度硬门槛 **4.5:1**（WCAG 1.4.3）。任何"弱化 / 置灰 / 已完成"的视觉处理都不许把它压到线下。
 - **状态弱化不许用 `opacity` 淡文字**，只能"降文字令牌一档 + 降背景 / 边框对比"。`opacity` 是对整棵子树连同它自己的底一起做的混合：文字色和背景色同时往页面底色靠，比值必然被压穿。实例：`wrongbook` 的 `.item.done` 用 `opacity:.55` 时，porcelain 标题 12.5px 掉到 **4.02**、正文 12.5px 掉到 **2.28**，两个都低于 4.5。
 - 正确姿势（`.item.done` 现行实现）：底 `--surface` → `--surface-2`，题干与 `.info b` 从 `--text` 落到 `--text-dim`（porcelain 5.44），标签色不动，hover 把底提回 `--surface`。层级靠"面 + 文字令牌"表达，不靠整体透明度。
+
+### 2.5 大面积彩色的边界
+
+2026-12-17 整治后统一执行：
+
+- **大号数值走 `--text`**：`console` 的概览大数 `.kpi-main .v`、`show` 的 `.cell .n`、`show3d` 的 `.stat .n` 以及页标题强调字都不再着 `--accent`，也不使用渐变文字。
+- **导航选中态不实心**：`#navx a.on` 四主题统一 `--accent-soft` 底 + `--accent` 字，hover 只加淡底；不允许实心 accent 大色块。
+- **`--accent` 只允许出现在**：状态点、选中态（软底 + 文字）、进度条、徽标 / 小 chip、图表显式系列、主行动按钮。禁止用于大面积背景、页面标题、普通正文、卡片正文和未列出的装饰。
+- `--accent-2` 仍只用于图表第二系列；`ok/bad/warn` 只按语义用于状态点、色块和浅底徽章，不做装饰。
 
 ## 3. 字体层级
 
@@ -108,7 +119,7 @@
 - 改字号后行高溢出，只在 4px 节奏内调 `line-height`，**不新造字号**。
 - 不写全大写 + 大字距的等宽小标签（`01 — OVERVIEW // ACTIVE`、`RELAY SANDBOX`、`LOCAL ANSWER RELAY` 这类），这类一律删除或改成正常中文小标题。
 - 标题和按钮前不加 emoji。
-- 渐变文字（`background-clip:text`）已全部删除，强调靠 `color:var(--accent)`。
+- 渐变文字（`background-clip:text`）已全部删除；强调按 §2.5 的边界使用 `--accent`，大号数值走 `--text`。
 
 ## 4. 组件状态
 
@@ -253,4 +264,4 @@
 ~~已知待收敛项：字号仍存在 18 档散值（目标 7 档），另行处理；porcelain 的 `d5`（`#3caa76`）对白卡只有 2.94:1…~~
 **已解决（2026-12-11 排版收口）**：字号已收成上述 9 档；porcelain `--raw-d5` 由 `#3caa76` 改为 **`#339977`**（对白卡 3.52:1、对页底 `#f4f4ef` 3.19:1，均过 WCAG 1.4.11 的 3:1，色相保持青绿）；圆角 2/3/5px 归入 4px、99px 只留 chip 与导航激活；动效缓动收成一条 `--ease`、时长三档。统计卡装饰性小图经全站 grep（`sparkline`/`mini-bar`）确认为 0，该项无需改动。
 
-发光材质（AdditiveBlending）共 24 处：暗色主题表 6 处（aurora / magma / midnight 各 tube + flow 的 blend 参数）+ 非管路 18 处（halo / haloHot、三精灵、lens、shell / inner / coreHot2、地面环、groundPool 光池 / band / ring / tick、点火 beam / beamCore、selRing）。管路构造一律取 p.pipe.*Blend，无字面量。统计日期 2026-12-15；21 处为 2026-12-10 历史口径，见历史报告同名记录第 698 行。
+发光材质（AdditiveBlending）共 24 处：暗色主题表 6 处（aurora / magma / abyss 各 tube + flow 的 blend 参数）+ 非管路 18 处（halo / haloHot、三精灵、lens、shell / inner / coreHot2、地面环、groundPool 光池 / band / ring / tick、点火 beam / beamCore、selRing）。管路构造一律取 p.pipe.*Blend，无字面量。统计日期 2026-12-15；21 处为 2026-12-10 历史口径，见历史报告同名记录第 698 行。

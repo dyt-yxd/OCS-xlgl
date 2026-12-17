@@ -47,14 +47,14 @@
     --raw-light:rgba(233,110,58,.10); --raw-shadow:0 1px 2px rgba(0,0,0,.34);
     --raw-shadow-lg:0 24px 60px rgba(0,0,0,.6);
   }
-  body[data-theme="midnight"]{
-    --raw-bg:#04100f; --raw-surface:#0a1c1a; --raw-surface-2:#0f2421;
-    --raw-line:#153029; --raw-line-2:#20463a;
-    --raw-text:#e8f5f1; --raw-text-dim:#7fa39b; --raw-text-faint:#748e88;
-    --raw-accent:#37b992; --raw-accent-2:#59b3c5;
+  body[data-theme="abyss"], body[data-theme="midnight"]{
+    --raw-bg:#08090d; --raw-surface:#101319; --raw-surface-2:#171b23;
+    --raw-line:#232833; --raw-line-2:#333a49;
+    --raw-text:#e9ecf2; --raw-text-dim:#8b93a3; --raw-text-faint:#828a97;
+    --raw-accent:#7b93b8; --raw-accent-2:#9aa8c4;
     --raw-ok:#66cc90; --raw-bad:#cc6677; --raw-warn:#ccaa66;
     --raw-d1:#66a2cc; --raw-d2:#9066cc; --raw-d3:#cc6699; --raw-d4:#cc8b66; --raw-d5:#66cc9c;
-    --raw-light:rgba(55,185,146,.09); --raw-shadow:0 1px 2px rgba(0,0,0,.34);
+    --raw-light:rgba(123,147,184,.10); --raw-shadow:0 1px 2px rgba(0,0,0,.34);
     --raw-shadow-lg:0 24px 60px rgba(0,0,0,.6);
   }
 
@@ -147,7 +147,7 @@
   .t-aurora i{background:linear-gradient(135deg,#3ca2dd,#7783cf)}
   .t-porcelain i{background:linear-gradient(135deg,#ffffff,#186c91);border:1px solid #d5d5cd}
   .t-magma i{background:linear-gradient(135deg,#e96e3a,#deb554)}
-  .t-midnight i{background:linear-gradient(135deg,#37b992,#59b3c5)}
+  .t-abyss i{background:linear-gradient(135deg,#7b93b8,#9aa8c4)}
   .clock{text-align:right;line-height:1.35}
   .clock b{font-size:15px;font-weight:500;font-variant-numeric:tabular-nums}
   .clock small{display:block;font-size:10.5px;color:var(--text-faint)}
@@ -188,7 +188,7 @@
     display:flex;flex-direction:column;justify-content:space-between;
   }
   .kpi-main .v{font-size:52px;font-weight:400;letter-spacing:-.03em;line-height:1.05;
-    margin-top:10px;font-variant-numeric:tabular-nums;color:var(--accent)}
+    margin-top:10px;font-variant-numeric:tabular-nums;color:var(--text)}
   .kpi-main .v small{font-size:15px;color:var(--text-dim);margin-left:3px;font-weight:400}
   .kpi-main .f{margin-top:var(--s1);font-size:11.5px;color:var(--text-dim);font-variant-numeric:tabular-nums}
   .kpi-stack{display:flex;flex-direction:column;justify-content:space-between;gap:0}
@@ -275,7 +275,7 @@
     font-size:12.5px;outline:none;transition:border-color var(--d-fast) var(--ease);
     font-family:inherit;
   }
-  .search input:focus{border-color:var(--accent)}
+  .search input:focus{border-color:var(--text-dim)}
   .search .ic{position:absolute;left:9px;top:5px;font-size:12.5px;color:var(--text-faint)}
   .chips{display:flex;gap:6px;padding:0 var(--s3) 12px;flex-wrap:wrap}
   .chip{
@@ -298,7 +298,7 @@
   .qt{font-size:10.5px;padding:2px 7px;border-radius:4px;background:var(--surface-2);
       color:var(--text-dim);white-space:nowrap}
   .qq{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;width:100%}
-  .aa{color:var(--accent);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .aa{color:var(--text);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .src{font-size:10.5px;padding:2px 7px;border-radius:4px;white-space:nowrap;background:var(--surface-2);color:var(--text-dim)}
   /* 10px 小字：色板色按 72% 混主文字色，保留系列识别度又能读（浅色主题压深、暗色提亮） */
   .src.g{color:color-mix(in srgb,var(--d1) 72%,var(--text))}
@@ -443,7 +443,7 @@
         <button class="t-aurora on" data-t="aurora" title="极光"><i></i></button>
         <button class="t-porcelain" data-t="porcelain" title="瓷白"><i></i></button>
         <button class="t-magma" data-t="magma" title="熔岩"><i></i></button>
-        <button class="t-midnight" data-t="midnight" title="午夜青"><i></i></button>
+        <button class="t-abyss" data-t="abyss" title="子夜"><i></i></button>
       </div>
       <div class="clock">
         <b id="clock">--:--:--</b>
@@ -711,7 +711,10 @@ let DATA = null, filter = 'all', kw = '';
 let shown = {total:0, avg:0};
 
 /* 主题 */
+const THEME_ALIAS = {midnight:'abyss'};
+function normalizeTheme(t){ return THEME_ALIAS[t] || t; }
 function applyTheme(t){
+  t = normalizeTheme(t);
   document.body.dataset.theme = t;
   document.querySelectorAll('.themes button').forEach(b=>b.classList.toggle('on', b.dataset.t===t));
   try{ localStorage.setItem('ocs-theme', t); }catch(e){}

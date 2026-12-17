@@ -35,12 +35,13 @@
     --raw-ok:#66cc90; --raw-bad:#cc6677;
     --raw-shadow-lg:0 24px 60px rgba(0,0,0,.6);
   }
-  body[data-theme="midnight"]{
-    --raw-bg:#04100f; --raw-surface:#0a1c1a; --raw-surface-2:#0f2421;
-    --raw-line:rgba(55,185,146,.16); --raw-line-2:rgba(55,185,146,.34);
-    --raw-text:#e8f5f1; --raw-text-dim:#7fa39b; --raw-text-faint:#748e88;
-    --raw-accent:#37b992; --raw-accent-2:#59b3c5;
+  body[data-theme="abyss"], body[data-theme="midnight"]{
+    --raw-bg:#08090d; --raw-surface:#101319; --raw-surface-2:#171b23;
+    --raw-line:rgba(123,147,184,.16); --raw-line-2:rgba(123,147,184,.34);
+    --raw-text:#e9ecf2; --raw-text-dim:#8b93a3; --raw-text-faint:#828a97;
+    --raw-accent:#7b93b8; --raw-accent-2:#9aa8c4;
     --raw-ok:#66cc90; --raw-bad:#cc6677;
+    --raw-light:rgba(123,147,184,.10);
     --raw-shadow-lg:0 24px 60px rgba(0,0,0,.6);
   }
 
@@ -107,7 +108,7 @@
   .led.off{background:var(--bad)}
   .stat{display:flex;align-items:center;gap:8px}
   .stat i{width:1px;height:22px;background:var(--line)}
-  .stat .n{font-size:18px;font-weight:400;font-variant-numeric:tabular-nums;color:var(--accent)}
+  .stat .n{font-size:18px;font-weight:400;font-variant-numeric:tabular-nums;color:var(--text)}
   .stat .l{font-size:10.5px;color:var(--dim2)}
 
   /* 主题切换 */
@@ -121,7 +122,7 @@
   .t-aurora i{background:linear-gradient(135deg,#3ca2dd,#7783cf)}
   .t-porcelain i{background:linear-gradient(135deg,#fff,#186c91);border:1px solid #d5d5cd}
   .t-magma i{background:linear-gradient(135deg,#e96e3a,#deb554)}
-  .t-midnight i{background:linear-gradient(135deg,#37b992,#59b3c5)}
+  .t-abyss i{background:linear-gradient(135deg,#7b93b8,#9aa8c4)}
 
   /* 左清单 */
   aside.left{
@@ -134,8 +135,9 @@
     cursor:pointer;border:1px solid transparent;margin-bottom:5px;
     transition:background var(--d-fast) var(--ease),border-color var(--d-fast) var(--ease);
   }
-  .item:hover{background:var(--accent-soft);border-color:var(--line)}
-  .item.on{background:var(--accent-soft);border-color:var(--line-strong)}
+  .item:hover{background:var(--line);border-color:var(--line)}
+  .item.on{background:var(--line);border-color:var(--line-strong)}
+  .item.on .nm{color:var(--accent)}
   .item .ix{width:18px;height:18px;border-radius:4px;flex:none;display:grid;place-items:center;
     font-size:10.5px;font-weight:600;color:#03121a;background:var(--accent)}
   .item .nm{font-size:12.5px}
@@ -152,10 +154,10 @@
     position:absolute;right:18px;top:16px;text-align:right;pointer-events:none;
     font-size:10.5px;color:var(--dim2);line-height:1.9;
   }
-  .tag-corner b{display:block;font-size:11.5px;color:var(--accent);margin-bottom:2px}
+  .tag-corner b{display:block;font-size:11.5px;color:var(--text);margin-bottom:2px}
   .alarm{
     position:absolute;left:50%;top:16px;transform:translateX(-50%);
-    font-size:11.5px;color:var(--accent);
+    font-size:11.5px;color:var(--text);
     border:1px solid var(--line);border-radius:var(--r-sm);padding:4px 14px;
     background:var(--surface);opacity:0;transition:opacity var(--d-slow) var(--ease);
   }
@@ -176,7 +178,7 @@
     padding:7px 0;border-bottom:1px solid var(--line);font-size:11.5px}
   .kv span{color:var(--dim);flex:none}
   .kv b{font-variant-numeric:tabular-nums;font-weight:500;font-size:12.5px}
-  .kv b.hi{color:var(--accent)}
+  .kv b.hi{color:var(--text)}
   .kv.spec b{max-width:64%;text-align:right;word-break:break-word;
     font-size:11.5px;color:var(--txt)}
   .bar{height:4px;border-radius:4px;background:var(--accent-soft);margin-top:10px;overflow:hidden}
@@ -194,7 +196,7 @@
     border-radius:var(--r-sm);padding:8px 15px;
     transition:background var(--d-fast) var(--ease),color var(--d-fast) var(--ease),border-color var(--d-fast) var(--ease);
   }
-  .btn:hover{color:var(--txt);border-color:var(--line-strong);background:var(--accent-soft)}
+  .btn:hover{color:var(--txt);border-color:var(--line-strong);background:var(--line)}
   .btn.on{color:#03121a;border-color:transparent;font-weight:600;background:var(--accent)}
   /* 新 accent 配深字只有 3.25:1，porcelain 下这三处实心 accent 块换白字（5.85:1） */
   body[data-theme="porcelain"] .logo,body[data-theme="porcelain"] .item .ix,body[data-theme="porcelain"] .btn.on{color:#fff}
@@ -249,7 +251,7 @@
         <button class="t-aurora on" data-t="aurora" title="极光"><i></i></button>
         <button class="t-porcelain" data-t="porcelain" title="瓷白"><i></i></button>
         <button class="t-magma" data-t="magma" title="熔岩"><i></i></button>
-        <button class="t-midnight" data-t="midnight" title="午夜青"><i></i></button>
+        <button class="t-abyss" data-t="abyss" title="子夜"><i></i></button>
       </div>
       <div class="st"><span class="led" id="led-relay"></span>答题服务 8765</div>
       <div class="st"><span class="led" id="led-tiku"></span>题库 8060</div>
@@ -359,15 +361,18 @@ const THEME_3D = {
               bloom:{strength:0.62, radius:0.55, threshold:0.82},
               pipe:{tubeBlend:THREE.AdditiveBlending, tubeOp:.42,
                     flowBlend:THREE.AdditiveBlending, flowOp:.95, flowSize:.2}},
-  midnight:  {bg:0x04100f, accent:0x37b992, accent2:0x59b3c5, ok:0x66cc90, ground:0x2c7f72, grid:0x153029,
-              fog:0x04100f, fogD:0.020, gridOp:0.58,
+  abyss:     {bg:0x08090d, accent:0x7b93b8, accent2:0x9aa8c4, ok:0x66cc90, ground:0x2a3040, grid:0x232833,
+              fog:0x08090d, fogD:0.020, gridOp:0.58,
               bloom:{strength:0.62, radius:0.55, threshold:0.82},
               pipe:{tubeBlend:THREE.AdditiveBlending, tubeOp:.42,
                     flowBlend:THREE.AdditiveBlending, flowOp:.95, flowSize:.2}}
 };
+const THEME_ALIAS = {midnight:'abyss'};
+function normalizeTheme(t){ return THEME_ALIAS[t] || t; }
 let curTheme = 'aurora';
 
 function applyTheme3D(t, silent){
+  t = normalizeTheme(t);
   const p = THEME_3D[t] || THEME_3D.aurora;
   curTheme = t;
   document.body.dataset.theme = t;
@@ -512,8 +517,9 @@ const wantBloom = QS.get('bloom') === '0' ? false
    （?theme= → localStorage → aurora），否则第一帧会先按一个写死值渲染、再被 initTheme 改回来
    （porcelain 上表现为闪一下过曝）。initTheme 里那次赋值仍保留——切主题时它是唯一入口。 */
 function setupBloom(){
-  let bt = QS.get('theme');
+  let bt = normalizeTheme(QS.get('theme'));
   if (!bt){ try{ bt = localStorage.getItem('ocs-theme'); }catch(e){} }
+  bt = normalizeTheme(bt);
   const b0 = (THEME_3D[bt] || THEME_3D.aurora).bloom;
   composer = new THREE.EffectComposer(renderer);
   composer.addPass(new THREE.RenderPass(scene, camera));
@@ -1773,8 +1779,9 @@ if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').m
 /* ============ 启动 ============ */
 /* ============ 主题启动 ============ */
 (function initTheme(){
-  let t = QS.get('theme');
+  let t = normalizeTheme(QS.get('theme'));
   if (!t){ try{ t = localStorage.getItem('ocs-theme'); }catch(e){} }
+  t = normalizeTheme(t);
   applyTheme3D(THEME_3D[t] ? t : 'aurora', false);
   document.querySelectorAll('.themes button').forEach(b=>{
     b.addEventListener('click', ()=>applyTheme3D(b.dataset.t, false));

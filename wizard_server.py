@@ -147,6 +147,7 @@ class WizardBackend:
             entry = self._entry
             page = self._page
             auto_start = self._auto_start
+        advanced = self.advanced_snapshot()
         return {
             "entry": entry,
             "page": page,
@@ -157,8 +158,8 @@ class WizardBackend:
             "key_set": key_set,
             "key_path": iw.KEY_PATH,
             "key_file_exists": os.path.isfile(iw.KEY_PATH),
-            "deepseek_set": os.path.isfile(iw.DEEPSEEK_KEY_PATH),
-            "yanxi_set": os.path.isfile(iw.YANXI_TOKEN_PATH),
+            "deepseek_set": advanced["deepseek_set"],
+            "yanxi_set": advanced["yanxi_set"],
             "pillow_installed": self._pillow_installed(),
             "app_dir": iw.APP_DIR or "",
             "app_dir_missing": iw.APP_DIR is None,
@@ -368,17 +369,22 @@ class WizardBackend:
 
     # ---- 高级可选项 ----
     def advanced_snapshot(self):
+        """只返回掩码与是否已配置，绝不向后端响应写入明文。"""
         deepseek = self.w._read_optional(iw.DEEPSEEK_KEY_PATH)
         yanxi = self.w._read_optional(iw.YANXI_TOKEN_PATH)
-        return {"deepseek": deepseek, "yanxi": yanxi,
-                "deepseek_set": bool(deepseek), "yanxi_set": bool(yanxi)}
+        return {
+            "deepseek_set": bool(deepseek),
+            "deepseek_mask": iw.mask_secret(deepseek) if deepseek else "",
+            "yanxi_set": bool(yanxi),
+            "yanxi_mask": iw.mask_secret(yanxi) if yanxi else "",
+        }
 
-    def save_advanced(self, deepseek=None, yanxi=None,
-                      deepseek_given=False, yanxi_given=False):
-        if deepseek_given:
-            self.w._write_optional(iw.DEEPSEEK_KEY_PATH, (deepseek or "").strip())
-        if yanxi_given:
-            self.w._write_optional(iw.YANXI_TOKEN_PATH, (yanxi or "").strip())
+    def save_advanced(self, deepseek=None, yanxi=None, deepseek_action=None,
+                      yanxi_action=None, deepseek_given=False, yanxi_given=False):
+        self.w.save_advanced_fields(
+            deepseek=deepseek, yanxi=yanxi,
+            deepseek_action=deepseek_action, yanxi_action=yanxi_action,
+            deepseek_given=deepseek_given, yanxi_given=yanxi_given)
         return self.advanced_snapshot()
 
     # ---- 启动主服务 ----
@@ -920,6 +926,8 @@ class WizardRequestHandler(BaseHTTPRequestHandler):
                 if method == "POST":
                     data = backend.save_advanced(
                         body.get("deepseek"), body.get("yanxi"),
+                        deepseek_action=body.get("deepseek_action"),
+                        yanxi_action=body.get("yanxi_action"),
                         deepseek_given=("deepseek" in body),
                         yanxi_given=("yanxi" in body))
                 elif method == "GET":

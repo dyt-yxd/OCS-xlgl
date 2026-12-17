@@ -38,6 +38,7 @@ import webbrowser
 
 import tkinter as tk
 from tkinter import font as tkfont
+from tkinter import messagebox
 from tkinter import ttk
 
 # psutil 是可选依赖（打包清单里没有它），只用来"不建连接地查端口在不在听"。
@@ -66,6 +67,20 @@ TIKU_FW_RULE = "ocs-tikuAdapter-deny-in"
 # 主服务写出的可选凭证文件（统一放包根目录，代码在「程序」子目录，其 credentials 会找上一级）
 DEEPSEEK_KEY_PATH = os.path.join(BASE, "deepseek_key.txt")
 YANXI_TOKEN_PATH = os.path.join(BASE, "yanxi_token.txt")
+
+
+def mask_secret(value):
+    """可选凭证的展示掩码（Python/JS 两份实现共用同一组规则）。
+
+    空串/空白 -> ""；长度 < 12 -> "****"；否则首 6 + "****" + 末 4。
+    只用于界面展示，不参与任何业务判断。
+    """
+    text = (value or "").strip()
+    if not text:
+        return ""
+    if len(text) < 12:
+        return "****"
+    return text[:6] + "****" + text[-4:]
 
 
 def find_app_dir():
@@ -638,7 +653,7 @@ class Wizard(tk.Tk):
 
     # ================= 1 环境自检 =================
     def page_1(self):
-        self._page_head("第 1 步 · 环境自检",
+        self._page_head("环境自检",
                         "下面几项是运行的必要条件。绿色的可以直接下一步；红色会告诉你缺什么、怎么补。")
         self.checks = {}
         items = [
@@ -766,7 +781,7 @@ class Wizard(tk.Tk):
 
     # ================= 2 依赖 =================
     def page_2(self):
-        self._page_head("第 2 步 · 安装可选依赖",
+        self._page_head("安装可选依赖",
                         "只有 Pillow（图片公式还原）需要额外安装。不装也能正常答题，只是图片题会退回普通流程。")
         try:
             import importlib.util
@@ -863,7 +878,7 @@ class Wizard(tk.Tk):
 
     # ================= 3 选模式 =================
     def page_3(self):
-        self._page_head("第 3 步 · 选择运行模式",
+        self._page_head("选择运行模式",
                         "这一步决定后面要不要填 Key。选错了也没关系，之后在控制台随时能改。")
         wrap = tk.Frame(self.body, bg=BG)
         wrap.pack(fill="x", pady=6)
@@ -899,7 +914,7 @@ class Wizard(tk.Tk):
 
     # ================= 4 拿 Key 教程 =================
     def page_4(self):
-        self._page_head("第 4 步 · 申请一个免费的 Key",
+        self._page_head("申请一个免费的 Key",
                         "这一步只能你本人操作（需要手机号注册），我替不了。跟着下面做，大约 3 分钟。")
         c = self._card(pady=5)
         steps = [
@@ -931,7 +946,7 @@ class Wizard(tk.Tk):
 
     # ================= 5 填 Key =================
     def page_5(self):
-        self._page_head("第 5 步 · 填入 Key",
+        self._page_head("填入 Key",
                         "把刚才复制的 Key 粘贴进来，点「验证」确认真能用。验证只是发一个极小的测试请求。")
         c = self._card()
         tk.Label(c, text="智谱 API Key", bg=CARD, fg=MUTED, font=self.f["small"]).pack(
@@ -1007,31 +1022,94 @@ class Wizard(tk.Tk):
 
     # ================= 6 高级可选项 =================
     def page_6(self):
-        self._page_head("第 6 步 · 高级可选项（都可以跳过）",
+        self._page_head("高级可选项（都可以跳过）",
                         "下面两个都是可选增强，不填也能正常使用。留空直接点「下一步」即可，"
                         "以后想加随时在控制台重新配置。")
-        # DeepSeek 最后保险
+        # DeepSeek 最后保险（不预填明文：已配置时只显示掩码提示）
         c1 = self._card(pady=6)
         tk.Label(c1, text="DeepSeek API Key（可选 · 最后保险，flash 模型很便宜）",
                  bg=CARD, fg=MUTED, font=self.f["small"]).pack(anchor="w", padx=20, pady=(14, 4))
-        self.ds_entry = tk.Entry(c1, bg="#05080F", fg=TEXT, insertbackground=CYAN, relief="flat",
-                                 font=self.f["mono"], width=70)
-        self.ds_entry.pack(anchor="w", padx=20, ipady=6)
-        self.ds_entry.insert(0, self._read_optional(DEEPSEEK_KEY_PATH))
-        tk.Label(c1, text="注册平台：platform.deepseek.com，留空则该保险自动关闭。",
-                 bg=CARD, fg=MUTED, font=self.f["small"]).pack(anchor="w", padx=20, pady=(6, 12))
-        # 言溪仲裁
+        self.ds_status = tk.Label(c1, text="", bg=CARD, fg=MUTED, font=self.f["small"])
+        self.ds_status.pack(anchor="w", padx=20, pady=(0, 6))
+        ds_row = tk.Frame(c1, bg=CARD)
+        ds_row.pack(fill="x", padx=20)
+        self.ds_entry = tk.Entry(ds_row, bg="#05080F", fg=TEXT, insertbackground=CYAN, relief="flat",
+                                 font=self.f["mono"], width=70, show="•")
+        self.ds_entry.pack(side="left", fill="x", expand=True, ipady=6)
+        self.ds_remove_btn = tk.Button(ds_row, text="移除", command=self.remove_deepseek,
+                                       bg=CARD_HL, fg=TEXT, activebackground=CARD_HL,
+                                       activeforeground=TEXT, relief="flat", font=self.f["small"],
+                                       padx=10, pady=4, cursor="hand2")
+        self.ds_remove_btn.pack(side="left", padx=(8, 0))
+        self.ds_hint = tk.Label(c1, text="", bg=CARD, fg=MUTED, font=self.f["small"],
+                                anchor="w", justify="left", wraplength=700)
+        self.ds_hint.pack(anchor="w", padx=20, pady=(6, 12))
+        # 言溪仲裁（同上）
         c2 = self._card(pady=6)
         tk.Label(c2, text="言溪 enncy Token（可选 · 分歧仲裁，付费）",
                  bg=CARD, fg=MUTED, font=self.f["small"]).pack(anchor="w", padx=20, pady=(14, 4))
-        self.yx_entry = tk.Entry(c2, bg="#05080F", fg=TEXT, insertbackground=CYAN, relief="flat",
-                                 font=self.f["mono"], width=70)
-        self.yx_entry.pack(anchor="w", padx=20, ipady=6)
-        self.yx_entry.insert(0, self._read_optional(YANXI_TOKEN_PATH))
-        tk.Label(c2, text="注册平台：tk.enncy.cn，留空则仲裁自动跳过。",
-                 bg=CARD, fg=MUTED, font=self.f["small"]).pack(anchor="w", padx=20, pady=(6, 12))
-        self._set_footer(back=True, next_text="下一步 →", hint="留空即可跳过")
+        self.yx_status = tk.Label(c2, text="", bg=CARD, fg=MUTED, font=self.f["small"])
+        self.yx_status.pack(anchor="w", padx=20, pady=(0, 6))
+        yx_row = tk.Frame(c2, bg=CARD)
+        yx_row.pack(fill="x", padx=20)
+        self.yx_entry = tk.Entry(yx_row, bg="#05080F", fg=TEXT, insertbackground=CYAN, relief="flat",
+                                 font=self.f["mono"], width=70, show="•")
+        self.yx_entry.pack(side="left", fill="x", expand=True, ipady=6)
+        self.yx_remove_btn = tk.Button(yx_row, text="移除", command=self.remove_yanxi,
+                                       bg=CARD_HL, fg=TEXT, activebackground=CARD_HL,
+                                       activeforeground=TEXT, relief="flat", font=self.f["small"],
+                                       padx=10, pady=4, cursor="hand2")
+        self.yx_remove_btn.pack(side="left", padx=(8, 0))
+        self.yx_hint = tk.Label(c2, text="", bg=CARD, fg=MUTED, font=self.f["small"],
+                                anchor="w", justify="left", wraplength=700)
+        self.yx_hint.pack(anchor="w", padx=20, pady=(6, 12))
+        self._set_footer(back=True, next_text="下一步 →", hint="已配置项留空 = 保持不变")
         self.btn_next.configure(command=self.save_advanced)
+        self._paint_advanced_status("ds")
+        self._paint_advanced_status("yx")
+
+    def _paint_advanced_status(self, kind):
+        """只把掩码写到标签上，输入框永远不预填明文。"""
+        if kind == "ds":
+            value = self._read_optional(DEEPSEEK_KEY_PATH)
+            status, hint, remove = self.ds_status, self.ds_hint, self.ds_remove_btn
+            platform, effect, off = (
+                "platform.deepseek.com", "保险", "留空则该保险自动关闭。")
+        else:
+            value = self._read_optional(YANXI_TOKEN_PATH)
+            status, hint, remove = self.yx_status, self.yx_hint, self.yx_remove_btn
+            platform, effect, off = (
+                "tk.enncy.cn", "仲裁", "留空则仲裁自动跳过。")
+        if value:
+            status.configure(
+                text="已配置（%s），留空不改，输入新值则覆盖" % mask_secret(value), fg=CYAN)
+            hint.configure(text="注册平台：%s，留空 = 保持现有配置不变；要关闭%s请点「移除」。"
+                           % (platform, effect))
+            remove.configure(state="normal")
+        else:
+            status.configure(text="未配置，留空则跳过", fg=MUTED)
+            hint.configure(text="注册平台：%s，%s" % (platform, off))
+            remove.configure(state="disabled")
+
+    def _remove_advanced(self, kind):
+        name = "DeepSeek API Key" if kind == "ds" else "言溪 Token"
+        effect = "最后保险会关闭" if kind == "ds" else "仲裁会自动跳过"
+        if not messagebox.askyesno("移除确认", "确定要移除 %s 吗？\n移除后%s。"
+                                   % (name, effect), parent=self):
+            return
+        if kind == "ds":
+            self.save_advanced_fields(deepseek_action="clear")
+            self.ds_entry.delete(0, "end")
+        else:
+            self.save_advanced_fields(yanxi_action="clear")
+            self.yx_entry.delete(0, "end")
+        self._paint_advanced_status(kind)
+
+    def remove_deepseek(self):
+        self._remove_advanced("ds")
+
+    def remove_yanxi(self):
+        self._remove_advanced("yx")
 
     def _read_optional(self, path):
         try:
@@ -1051,14 +1129,60 @@ class Wizard(tk.Tk):
         except Exception:
             pass
 
+    @staticmethod
+    def _advanced_resolve(value, action, given):
+        """把「新三元 action」或「旧空串=keep」统一成 (action, text)。"""
+        if action is None:
+            if value is None:
+                text = ""
+            elif not isinstance(value, str):
+                raise ValueError("高级项的值必须是字符串")
+            else:
+                text = value.strip()
+            return ("set" if given and text else "keep"), text
+        if action not in ("keep", "set", "clear"):
+            raise ValueError("未知的高级项保存动作")
+        if action == "clear":
+            return action, ""
+        if value is None:
+            text = ""
+        elif not isinstance(value, str):
+            raise ValueError("高级项的值必须是字符串")
+        else:
+            text = value.strip()
+        if action == "set" and not text:
+            raise ValueError("要保存的值不能为空")
+        return action, text
+
+    def save_advanced_fields(self, deepseek=None, yanxi=None, *,
+                             deepseek_action=None, yanxi_action=None,
+                             deepseek_given=False, yanxi_given=False):
+        """按 keep/set/clear 三元语义保存两个可选凭证，空输入不再删除文件。"""
+        plans = [
+            (DEEPSEEK_KEY_PATH,) + self._advanced_resolve(
+                deepseek, deepseek_action, deepseek_given),
+            (YANXI_TOKEN_PATH,) + self._advanced_resolve(
+                yanxi, yanxi_action, yanxi_given),
+        ]
+        for path, action, text in plans:
+            if action == "set":
+                self._write_optional(path, text)
+            elif action == "clear":
+                self._write_optional(path, "")
+
     def save_advanced(self):
-        self._write_optional(DEEPSEEK_KEY_PATH, self.ds_entry.get().strip())
-        self._write_optional(YANXI_TOKEN_PATH, self.yx_entry.get().strip())
+        try:
+            self.save_advanced_fields(
+                deepseek=self.ds_entry.get(), yanxi=self.yx_entry.get(),
+                deepseek_given=True, yanxi_given=True)
+        except ValueError as exc:
+            messagebox.showerror("保存失败", str(exc), parent=self)
+            return
         self.go_next()
 
     # ================= 7 确认 =================
     def page_7(self):
-        self._page_head("第 7 步 · 确认配置",
+        self._page_head("确认配置",
                         "下面这些就是即将写入的内容，看一眼没问题就继续。")
         c = self._card()
         items = [
@@ -1086,7 +1210,7 @@ class Wizard(tk.Tk):
 
     # ================= 8 启动 =================
     def page_8(self):
-        self._page_head("第 8 步 · 启动服务",
+        self._page_head("启动服务",
                         "正在拉起本地服务，通常 2–5 秒。如果失败，下面会给出原因。")
         c = self._card()
         self.launch_label = self._label(c, "准备中…", fg=MUTED, font=self.f["h3"])

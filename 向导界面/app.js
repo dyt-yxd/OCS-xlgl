@@ -42,6 +42,14 @@
     });
   }
 
+  // 与 install_wizard.mask_secret 同一规则：首 6 + **** + 末 4；不足 12 位只回 ****。
+  function maskSecret(value) {
+    var text = String(value == null ? "" : value).trim();
+    if (!text) return "";
+    if (text.length < 12) return "****";
+    return text.slice(0, 6) + "****" + text.slice(-4);
+  }
+
   function pageHead(title, sub, action) {
     return '<div class="page-head' + (action ? ' with-action' : '') + '">' +
       '<div class="page-head-text"><h1>' + esc(title) + '</h1><p>' + esc(sub) + '</p></div>' +
@@ -240,7 +248,7 @@
   function buildChecks() {
     var my = epoch;
     setView('<div class="page">' +
-      pageHead("第 1 步 · 环境自检",
+      pageHead("环境自检",
         "下面几项是运行的必要条件。绿色的可以直接下一步；红色会告诉你缺什么、怎么补。",
         '<button class="btn text sm" id="btnRecheck" type="button">重新检测</button>') +
       '<div class="card"><div class="check-list" id="checkList"></div></div></div>');
@@ -328,7 +336,7 @@
     var statusCls = installed ? "green" : "yellow";
     var btnText = installed ? "重新安装" : "安装 Pillow";
     setView('<div class="page">' +
-      pageHead("第 2 步 · 安装可选依赖",
+      pageHead("安装可选依赖",
         "只有 Pillow（图片公式还原）需要额外安装。不装也能正常答题，只是图片题会退回普通流程。") +
       '<div class="card"><div class="dep-row"><div class="dep-info"><h2 class="dep-status ' + statusCls + '" id="depStatus">' +
       esc(statusText) + '</h2><p class="muted">安装源使用国内镜像，通常十几秒完成。</p></div>' +
@@ -438,7 +446,7 @@
         lines.map(function (line) { return "<li>" + esc(line) + "</li>"; }).join("") + "</ul></div>";
     }
     setView('<div class="page">' +
-      pageHead("第 3 步 · 选择运行模式",
+      pageHead("选择运行模式",
         "这一步决定后面要不要填 Key。选错了也没关系，之后在控制台随时能改。") +
       '<div class="modes" role="radiogroup" aria-label="运行模式">' +
       modeCard("local", "本地模式", "green", localLines) +
@@ -495,7 +503,7 @@
       ["4", "复制这一串 Key", "形如 xxxxxxxx.yyyyyyyy，只复制这一串，前后不要带空格"]
     ];
     setView('<div class="page">' +
-      pageHead("第 4 步 · 申请一个免费的 Key",
+      pageHead("申请一个免费的 Key",
         "这一步只能你本人操作（需要手机号注册），我替不了。跟着下面做，大约 3 分钟。") +
       '<div class="card"><ol class="guide">' +
       steps.map(function (step) {
@@ -514,7 +522,7 @@
   /* ================= 第 5 页：填 Key ================= */
   function buildKey() {
     setView('<div class="page">' +
-      pageHead("第 5 步 · 填入 Key",
+      pageHead("填入 Key",
         "把刚才复制的 Key 粘贴进来，点「验证」确认真能用。验证只是发一个极小的测试请求。") +
       '<div class="card"><div class="field"><label for="keyInput">智谱 API Key</label>' +
       '<input class="input" id="keyInput" type="text" autocomplete="off" spellcheck="false" placeholder="形如 xxxxxxxx.yyyyyyyy">' +
@@ -590,29 +598,111 @@
   }
 
   /* ================= 第 6 页：高级可选项 ================= */
+  function paintSecret(kind, data) {
+    var ds = kind === "ds";
+    var configured = ds ? !!data.deepseek_set : !!data.yanxi_set;
+    var mask = ds ? (data.deepseek_mask || "") : (data.yanxi_mask || "");
+    var badge = document.getElementById(ds ? "dsState" : "yxState");
+    var input = document.getElementById(ds ? "dsInput" : "yxInput");
+    var remove = document.getElementById(ds ? "dsRemove" : "yxRemove");
+    var hint = document.getElementById(ds ? "dsHint" : "yxHint");
+    if (!badge || !input || !remove || !hint) return;
+    if (configured) {
+      badge.textContent = "已配置";
+      badge.className = "secret-badge on";
+      input.placeholder = "已配置（" + (mask || "****") + "），留空保持不变，输入新值则覆盖";
+      hint.textContent = ds
+        ? "注册平台：platform.deepseek.com，留空 = 保持现有配置不变；要关闭保险请点「移除」。"
+        : "注册平台：tk.enncy.cn，留空 = 保持现有配置不变；要关闭仲裁请点「移除」。";
+      remove.disabled = false;
+    } else {
+      badge.textContent = "未配置";
+      badge.className = "secret-badge";
+      input.placeholder = "留空则跳过";
+      hint.textContent = ds
+        ? "注册平台：platform.deepseek.com，留空则该保险自动关闭。"
+        : "注册平台：tk.enncy.cn，留空则仲裁自动跳过。";
+      remove.disabled = true;
+    }
+  }
+
+  function bindAdvancedRemove(kind, my) {
+    var ds = kind === "ds";
+    var btn = document.getElementById(ds ? "dsRemove" : "yxRemove");
+    if (!btn) return;
+    btn.addEventListener("click", async function () {
+      var name = ds ? "DeepSeek API Key" : "言溪 Token";
+      var effect = ds ? "最后保险会关闭" : "仲裁会自动跳过";
+      if (!window.confirm("确定要移除 " + name + " 吗？\n移除后" + effect + "。")) return;
+      btn.disabled = true;
+      try {
+        var body = {};
+        body[ds ? "deepseek_action" : "yanxi_action"] = "clear";
+        var data = await api("/api/advanced", { method: "POST", body: body });
+        if (my !== epoch) return;
+        var input = document.getElementById(ds ? "dsInput" : "yxInput");
+        if (input) input.value = "";
+        paintSecret(kind, data);
+        if (app) {
+          if (ds) {
+            app.deepseek_set = !!data.deepseek_set;
+            app.deepseek_mask = data.deepseek_mask || "";
+          } else {
+            app.yanxi_set = !!data.yanxi_set;
+            app.yanxi_mask = data.yanxi_mask || "";
+          }
+        }
+        showToast(name + " 已移除");
+      } catch (err) {
+        if (my !== epoch) return;
+        var state = document.getElementById(ds ? "dsState" : "yxState");
+        if (state) {
+          state.textContent = "移除失败";
+          state.className = "secret-badge fail";
+        }
+        btn.disabled = false;
+        showToast((err && err.message) || "移除失败，请重试");
+      }
+    });
+  }
+
   function buildAdvanced() {
     var my = epoch;
     setView('<div class="page">' +
-      pageHead("第 6 步 · 高级可选项（都可以跳过）",
+      pageHead("高级可选项（都可以跳过）",
         "下面两个都是可选增强，不填也能正常使用。留空直接点「下一步」即可，以后想加随时在控制台重新配置。") +
-      '<div class="card"><div class="field"><label for="dsInput">DeepSeek API Key（可选 · 最后保险，flash 模型很便宜）</label>' +
-      '<input class="input" id="dsInput" type="text" autocomplete="off" spellcheck="false" disabled></div>' +
-      '<p class="muted">注册平台：platform.deepseek.com，留空则该保险自动关闭。</p></div>' +
-      '<div class="card"><div class="field"><label for="yxInput">言溪 enncy Token（可选 · 分歧仲裁，付费）</label>' +
-      '<input class="input" id="yxInput" type="text" autocomplete="off" spellcheck="false" disabled></div>' +
-      '<p class="muted">注册平台：tk.enncy.cn，留空则仲裁自动跳过。</p></div></div>');
+      '<div class="card"><div class="field"><div class="field-head">' +
+      '<label for="dsInput">DeepSeek API Key（可选 · 最后保险，flash 模型很便宜）</label>' +
+      '<span class="secret-badge" id="dsState">正在读取…</span></div>' +
+      '<div class="secret-row"><input class="input" id="dsInput" type="password" autocomplete="new-password" spellcheck="false" placeholder="留空则跳过" disabled>' +
+      '<button class="btn secondary sm" id="dsRemove" type="button" disabled>移除</button></div>' +
+      '<p class="muted field-note" id="dsHint">注册平台：platform.deepseek.com，留空则该保险自动关闭。</p></div></div>' +
+      '<div class="card"><div class="field"><div class="field-head">' +
+      '<label for="yxInput">言溪 enncy Token（可选 · 分歧仲裁，付费）</label>' +
+      '<span class="secret-badge" id="yxState">正在读取…</span></div>' +
+      '<div class="secret-row"><input class="input" id="yxInput" type="password" autocomplete="new-password" spellcheck="false" placeholder="留空则跳过" disabled>' +
+      '<button class="btn secondary sm" id="yxRemove" type="button" disabled>移除</button></div>' +
+      '<p class="muted field-note" id="yxHint">注册平台：tk.enncy.cn，留空则仲裁自动跳过。</p></div></div></div>');
     setFooter({
-      back: true, next: "下一步 →", hint: "留空即可跳过",
+      back: true, next: "下一步 →", hint: "已配置项留空 = 保持不变",
       onNext: function () { saveAdvanced(my); }
     });
+    bindAdvancedRemove("ds", my);
+    bindAdvancedRemove("yx", my);
     var ds = document.getElementById("dsInput");
     var yx = document.getElementById("yxInput");
     (async function () {
       try {
         var data = await api("/api/advanced");
         if (my !== epoch) return;
-        ds.value = data.deepseek || "";
-        yx.value = data.yanxi || "";
+        paintSecret("ds", data);
+        paintSecret("yx", data);
+        if (app) {
+          app.deepseek_set = !!data.deepseek_set;
+          app.deepseek_mask = data.deepseek_mask || "";
+          app.yanxi_set = !!data.yanxi_set;
+          app.yanxi_mask = data.yanxi_mask || "";
+        }
       } catch (err) {
         if (my === epoch) fail(err, true);
       } finally {
@@ -628,16 +718,26 @@
     var btn = document.getElementById("btnNext");
     var ds = document.getElementById("dsInput");
     var yx = document.getElementById("yxInput");
+    var dsText = ds ? ds.value.trim() : "";
+    var yxText = yx ? yx.value.trim() : "";
     if (btn) btn.disabled = true;
     try {
-      await api("/api/advanced", {
+      var data = await api("/api/advanced", {
         method: "POST",
         body: {
-          deepseek: ds ? ds.value : "",
-          yanxi: yx ? yx.value : ""
+          deepseek: dsText,
+          yanxi: yxText,
+          deepseek_action: dsText ? "set" : "keep",
+          yanxi_action: yxText ? "set" : "keep"
         }
       });
       if (my !== epoch) return;
+      if (app) {
+        app.deepseek_set = !!data.deepseek_set;
+        app.deepseek_mask = data.deepseek_mask || "";
+        app.yanxi_set = !!data.yanxi_set;
+        app.yanxi_mask = data.yanxi_mask || "";
+      }
       goPage(7);
     } catch (err) {
       if (my !== epoch) return;
@@ -651,7 +751,7 @@
   function buildConfirm() {
     var my = epoch;
     setView('<div class="page">' +
-      pageHead("第 7 步 · 确认配置", "下面这些就是即将写入的内容，看一眼没问题就继续。") +
+      pageHead("确认配置", "下面这些就是即将写入的内容，看一眼没问题就继续。") +
       '<div class="card"><div class="kv" id="confirmBody"></div><div id="confirmNote"></div></div></div>');
     setFooter({ back: true, next: "开始启动 →", hint: "", onNext: function () { goPage(8); } });
     paintConfirm();
@@ -696,7 +796,7 @@
     launchAutoEntered = false;
     launchPollErrors = 0;
     setView('<div class="page">' +
-      pageHead("第 8 步 · 启动服务",
+      pageHead("启动服务",
         "正在拉起本地服务，通常 2–5 秒。如果失败，下面会给出原因。") +
       '<div class="card launch-card"><div class="launch-status muted" id="launchStatus">准备中…</div>' +
       '<div class="launch-bar" id="launchBar"><span></span></div></div></div>');

@@ -3610,7 +3610,7 @@ CTRL_STATE = os.path.join(TEST_ROOT, "_主控状态.json")
 | `/api/install` | GET / POST | 读 Pillow 安装状态与日志；POST 启动安装 |
 | `/api/mode` | POST | 设置 `local` / `full` |
 | `/api/verify` | POST | 校验智谱 Key（空 Key 不发请求） |
-| `/api/advanced` | GET / POST | 读/写 DeepSeek Key、言溪 Token 两个可选文件；传空字符串即删除 |
+| `/api/advanced` | GET / POST | 读/写 DeepSeek Key、言溪 Token 两个可选文件。GET 只返回 `*_set` 与 `*_mask`；POST 每项独立 `action=keep/set/clear`（缺省 `keep`），旧字段空串按 `keep` 处理，只有 `clear` 才清空 |
 | `/api/launch` | GET / POST | 读启动状态；POST 后台启动 smart_relay（必要时代起免费题库）并写 `.wizard_state.json` |
 | `/api/console/status` | GET | 探测并返回 8765/8770 状态 |
 | `/api/console/start` | POST | `--console` 入口的自动启动：tiku → relay → panel，可选打开 8770 |
@@ -3633,10 +3633,11 @@ CTRL_STATE = os.path.join(TEST_ROOT, "_主控状态.json")
 
 ## 19.6 验收与结果
 
-- 新增 `测试\单元测试\test_wizard_server.py` 14 项：token 缺失/错误 401、query token、只绑 127.0.0.1、非本机 Host/Origin 403、静态 UI 免 token、mode/advanced 临时目录往返、快照与 400/405、reconfigure、假 relay 启动并写 state、无程序目录时返回人话错误、入口模式/强制页、Edge app 命令、Edge 启动失败回退默认浏览器。所有写文件用例均把 `iw.BASE`、`STATE_PATH`、`KEY_PATH`、`DEEPSEEK_KEY_PATH`、`YANXI_TOKEN_PATH` 等重定向到 `tmp_path`。
-- 全量 `py -3.11 -m pytest -q` 为 **293 passed**（基线 279 + 新增 14，只增不减）；`py -3.11 -m ruff check 答题系统` 为 `All checks passed!`。
+- 新增 `测试\单元测试\test_wizard_server.py` 24 项（首轮 14 项 + 第十五轮 10 项）：首轮覆盖 token 缺失/错误 401、query token、只绑 127.0.0.1、非本机 Host/Origin 403、静态 UI 免 token、mode/advanced 临时目录往返、快照与 400/405、reconfigure、假 relay 启动并写 state、无程序目录时返回人话错误、入口模式/强制页、Edge app 命令、Edge 启动失败回退默认浏览器；第十五轮覆盖 GET 不返回明文、掩码三组向量（Python/JS 一致）、keep 不改内容与 mtime、缺省字段不触碰文件、set 拒绝空白、clear 只清请求项、旧空串兼容、标题无步号且与预期一致、前端 password/action 静态断言、旧 Tk 不预填明文。所有写文件用例均把 `iw.BASE`、`STATE_PATH`、`KEY_PATH`、`DEEPSEEK_KEY_PATH`、`YANXI_TOKEN_PATH` 等重定向到 `tmp_path`。
+- 全量 `py -3.11 -m pytest -q` 为 **303 passed**（基线 279 + 首轮新增 14 + 本轮新增 10，只增不减）；`py -3.11 -m ruff check 答题系统` 为 `All checks passed!`。
 - 在临时目录里用假 relay 与假 Key 实跑四组流程：联网增强完整十步（Key 校验用假 Key 实测到智谱 401，未使用真实 Key）、本地模式跳过 Key 直达高级页、`--console` 控制台启动/停止、异常态（无网 / 端口被占 / 缺 Pillow）；四组 pageerror 与 console.error 均为空。
 - 视觉验收 19 张截图保存在 `交付物\向导改版验收\`，覆盖欢迎、自检、依赖、模式、拿Key、填Key（含校验失败态）、高级、确认、启动、完成、控制台（运行中/已停止）、本地模式跳过 Key/确认/完成、异常自检/依赖/填Key。最终一轮 `验收数据.json` 的四组横向/纵向溢出检测均为空。截图方式为 Playwright 驱动 Edge（headless，CSS 视口 1000×700，2x 像素），不是 PrintWindow；每张已人工目视核对，无错位、无横向溢出、无遮挡。
+- 第十五轮真机验收截图 8 张保存在 `交付物\向导改版验收\第十五轮_真机\`：Edge 真窗口 6 张（自检/模式/确认页标题无步号，高级页已配置只显示掩码、移除二次确认、移除后未配置）、旧 tkinter 窗口 2 张（高级页掩码与确认页空输入保留）。用 agent-desktop 对真实窗口截图，不是无头。同步实测 `GET /api/advanced` 只返回 `*_set/*_mask`、不含完整假 Key；移除后临时 deepseek 文件消失，言溪文件大小与 mtime 不变；Tk 同样不预填明文、空输入不改文件。
 - 对比度按 WCAG 2.x 亮相对比度计算：正文 `#E6EDF7` 在背景/卡片/悬停/顶栏为 15.89/14.45/12.63/15.34；次要 `#8FA3BF` 为 7.27/6.62/5.78/7.03；青蓝 `#22D3EE` 10.36/9.42/8.24/10.01；绿/黄/红在卡片上为 8.86/10.20/6.16；主按钮文字 `#04121A` 在 `#22D3EE` 为 10.50、在 `#3B82F6` 为 5.16。全部达到 AA（≥4.5:1）。
 - 旧界面兜底：`py -3.11 install_wizard.py --tk --wizard` 实测进程存活，主窗口标题为“OCS 小管家 · 安装向导”。
 - 测试前后五项红线哈希只读核对：`answer_memory.db`、`tiku.db`、`bank_ruler.json`、`_尺子.json` 四项不变；`我的答题系统设计介绍.pdf` 因本文件新增章节并重建而按预期更换新哈希。全程未写活库、未读/打印凭证内容。
@@ -3648,3 +3649,14 @@ CTRL_STATE = os.path.join(TEST_ROOT, "_主控状态.json")
 - macOS 上本次只保证代码路径回退默认浏览器；未在真 Mac 上实机验证 Web 向导。
 - 截图与实跑结果仅在本机、临时目录、假 relay/假 Key 条件下取得；真正联网 Key 成功校验与用户机器上的 Edge 版本差异待用户验货时确认。
 - 所有提交只留在本地，未 push、未上传 Release；等用户验货点头后再单独推送。
+
+## 19.8 高级页密钥掩码与三元保存语义（2026-12-17 第十五轮修复）
+
+问题：旧版 `GET /api/advanced` 会把 `deepseek_key.txt` / `yanxi_token.txt` 的明文回填输入框（前端 `app.js` 与旧 tkinter `install_wizard.py` 的 page_6 都是如此），保存时又无条件写回、空串即删除；高级页原本写「留空即可跳过」，用户留空反而会误删已配置凭证。
+
+修复后的契约：
+
+- `GET /api/advanced` 只返回 `{"deepseek_set": bool, "deepseek_mask": "...", "yanxi_set": bool, "yanxi_mask": "..."}`，响应中任何字段都不出现完整明文。掩码规则：`strip` 后长度 ≥12 时为「首 6 + `****` + 末 4」，不足 12 位只返回 `****`，空值 mask 为空；Python（`install_wizard.mask_secret`）与 JS（`app.js` 的 `maskSecret`）使用同一组三档向量测试。
+- `POST /api/advanced` 每个字段独立 `action`，取 `keep` / `set` / `clear`，缺省 `keep`：`keep` 完全不触碰对应文件（内容与 mtime 不变）；`set` 写入 strip 后的新值（strip 后为空返回 400）；只有 `clear` 才清空或删除文件。兼容旧客户端：只传 `deepseek`/`yanxi` 字符串时非空按 `set` 处理，空串按 `keep`，不再存在空串误删路径。
+- Web 前端在已配置时只显示掩码与状态徽标，输入框保持为空；留空文案为「保持现有配置不变」，要关闭保险必须点「移除」并二次确认，确认后走 `clear`。旧 tkinter 同样不预填充明文，改成空输入框 +「已配置（掩码），留空不改，输入新值则覆盖」提示，保存走 `set/keep`，移除走 `clear`。
+- 验证只在临时目录与假 Key 上进行；真实 `deepseek_key.txt`、`答题系统\yanxi_token.txt`、`答题系统\zhipu_key.txt` 未读取、未改写，大小与 mtime 保持不变。

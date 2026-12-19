@@ -311,6 +311,24 @@ body {
   background: linear-gradient(160deg, rgba(34, 211, 238, 0.1), rgba(34, 211, 238, 0.03)), rgba(21, 33, 54, 0.85);
   box-shadow: 0 0 0 1px rgba(34, 211, 238, 0.35), 0 18px 44px rgba(0, 0, 0, 0.34), 0 0 40px rgba(34, 211, 238, 0.12);
 }
+.mode-card.recommended:not(.selected) {
+  border-color: rgba(34, 211, 238, 0.28);
+}
+.mode-card.recommended:hover:not(.selected) {
+  border-color: rgba(34, 211, 238, 0.45);
+}
+.mode-badge {
+  margin-left: auto;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(34, 211, 238, 0.32);
+  background: rgba(34, 211, 238, 0.1);
+  color: #9FE7F5;
+  font-size: var(--fs-11);
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
 .mode-card.static { cursor: default; }
 .mode-card.static:hover { transform: none; border-color: var(--stroke); box-shadow: none; }
 .mode-head { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; }
@@ -327,7 +345,7 @@ body {
 .ticks li {
   position: relative;
   padding-left: 16px;
-  color: var(--muted);
+  color: #B9C7DA;
   font-size: var(--fs-15);
   line-height: 1.55;
 }

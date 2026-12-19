@@ -52,7 +52,7 @@ class WizardBackend:
 
     def __init__(self, entry_mode="auto"):
         self.entry_mode = entry_mode
-        self.state = {"mode": "local", "key": "", "port": iw.DEFAULT_PORT}
+        self.state = {"mode": "full", "key": "", "port": iw.DEFAULT_PORT}
         self._lock = threading.RLock()
         self._done = False
         self._entry = "wizard"
@@ -123,7 +123,8 @@ class WizardBackend:
             if os.path.isfile(iw.STATE_PATH):
                 with open(iw.STATE_PATH, "r", encoding="utf-8") as f:
                     st = json.load(f)
-                self.state.update({k: v for k, v in st.items() if k in ("mode", "port")})
+                allowed = ("port",) if self.entry_mode == "wizard" else ("mode", "port")
+                self.state.update({k: v for k, v in st.items() if k in allowed})
                 done = bool(st.get("done"))
         except Exception:
             pass

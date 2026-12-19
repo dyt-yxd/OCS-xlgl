@@ -439,18 +439,23 @@
   function buildMode() {
     var localLines = ["不联网，全程零成本", "本地规则 + 计算引擎 + 指纹题库", "覆盖不到时返回空串，不瞎猜"];
     var fullLines = ["需要智谱 API Key（有免费模型）", "两个模型分别作答，不一致时仲裁", "覆盖面最大，适合正式答题"];
-    function modeCard(key, title, dotCls, lines) {
-      return '<div class="mode-card" role="radio" tabindex="0" aria-checked="false" data-mode="' + key + '">' +
-        '<div class="mode-head"><span class="dot ' + dotCls + '"></span><h2>' + esc(title) + "</h2></div>" +
+    function modeCard(key, title, dotCls, lines, badge) {
+      var badgeHtml = badge
+        ? '<span class="mode-badge" aria-hidden="false">' + esc(badge) + "</span>"
+        : "";
+      return '<div class="mode-card' + (key === "full" ? " recommended" : "") +
+        '" role="radio" tabindex="0" aria-checked="false" data-mode="' + key + '">' +
+        '<div class="mode-head"><span class="dot ' + dotCls + '"></span><h2>' +
+        esc(title) + "</h2>" + badgeHtml + "</div>" +
         '<ul class="ticks ' + (dotCls === "green" ? "green" : "") + '">' +
         lines.map(function (line) { return "<li>" + esc(line) + "</li>"; }).join("") + "</ul></div>";
     }
     setView('<div class="page">' +
       pageHead("选择运行模式",
-        "这一步决定后面要不要填 Key。选错了也没关系，之后在控制台随时能改。") +
+        "强烈推荐联网增强（需要智谱 Key，有免费模型）；两种模式随时可以改，之后在控制台也能切换。") +
       '<div class="modes" role="radiogroup" aria-label="运行模式">' +
-      modeCard("local", "本地模式", "green", localLines) +
-      modeCard("full", "联网增强", "cyan", fullLines) + "</div></div>");
+      modeCard("full", "联网增强", "cyan", fullLines, "强烈推荐") +
+      modeCard("local", "本地模式", "green", localLines) + "</div></div>");
     setFooter({
       back: true, next: "下一步 →", hint: "",
       onNext: function () { goPage((app && app.mode === "full") ? 4 : 6); }

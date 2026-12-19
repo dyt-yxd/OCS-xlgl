@@ -342,6 +342,7 @@ body {
 }
 .dot.green { background: var(--green); box-shadow: 0 0 12px rgba(52, 211, 153, 0.75); }
 .dot.cyan { background: var(--cyan); }
+.dot.neutral { background: var(--muted); box-shadow: none; opacity: 0.7; }
 .ticks { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .ticks li {
   position: relative;
@@ -360,6 +361,7 @@ body {
   opacity: 0.75;
 }
 .ticks.green li::before { background: var(--green); }
+.ticks.neutral li::before { background: var(--muted); opacity: 0.5; }
 
 /* ---------- 自检列表 ---------- */
 .check-toolbar { display: flex; justify-content: flex-end; margin-bottom: 8px; }

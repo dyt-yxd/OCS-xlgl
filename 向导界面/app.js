@@ -447,15 +447,15 @@
         '" role="radio" tabindex="0" aria-checked="false" data-mode="' + key + '">' +
         '<div class="mode-head"><span class="dot ' + dotCls + '"></span><h2>' +
         esc(title) + "</h2>" + badgeHtml + "</div>" +
-        '<ul class="ticks ' + (dotCls === "green" ? "green" : "") + '">' +
+        '<ul class="ticks ' + dotCls + '">' +
         lines.map(function (line) { return "<li>" + esc(line) + "</li>"; }).join("") + "</ul></div>";
     }
     setView('<div class="page">' +
       pageHead("选择运行模式",
         "强烈推荐联网增强（需要智谱 Key，有免费模型）；两种模式随时可以改，之后在控制台也能切换。") +
       '<div class="modes" role="radiogroup" aria-label="运行模式">' +
-      modeCard("full", "联网增强", "cyan", fullLines, "强烈推荐") +
-      modeCard("local", "本地模式", "green", localLines) + "</div></div>");
+      modeCard("full", "联网增强", "green", fullLines, "强烈推荐") +
+      modeCard("local", "本地模式", "neutral", localLines) + "</div></div>");
     setFooter({
       back: true, next: "下一步 →", hint: "",
       onNext: function () { goPage((app && app.mode === "full") ? 4 : 6); }

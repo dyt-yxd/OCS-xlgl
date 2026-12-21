@@ -1,0 +1,201 @@
+/* ============================================================================
+   OCS 共享 UI 组件层（UI / 交互升级）
+   - 只消费 ocs-theme.css 的语义令牌，不在这里写死主题色；
+   - 普通静态样式，无构建链、无第三方依赖；
+   - 层级/尺度令牌（--r / --ease / --d-* / --s-*）由各页 body 提供，
+     本文件引用时带兜底值，脱离页面也不崩；
+   - 面积纪律：accent 只上小面积（点、条、软底胶囊），主色仍走正文色。
+   ============================================================================ */
+
+/* ---------- 兜底：层级 / 尺度（与各页 body 内联定义保持一致） ---------- */
+body{
+  --r-sm:8px; --r:12px; --r-lg:16px; --r-pill:99px;
+  --ease:cubic-bezier(.2,.7,.2,1); --d-fast:.12s; --d-med:.2s; --d-slow:.35s;
+}
+
+/* ============================================================================
+   1. 卡片
+   .ocs-card            普通分层卡片
+   .ocs-card--lift      可点卡片：hover 抬升 + 加深边框 + 阴影
+   ============================================================================ */
+.ocs-card{
+  background:var(--surface);
+  border:1px solid var(--line);
+  border-radius:var(--r-lg);
+  /* 1px 边线负责轮廓，极轻的顶部内高光负责层级；不靠重投影堆叠 */
+  box-shadow:inset 0 1px 0 color-mix(in srgb,var(--text) 5%,transparent),
+             var(--raw-shadow,0 1px 2px rgba(0,0,0,.18));
+  transition:box-shadow var(--d-med) var(--ease),
+             border-color var(--d-med) var(--ease),
+             transform var(--d-med) var(--ease);
+}
+.ocs-card--lift{cursor:pointer}
+.ocs-card--lift:hover{
+  transform:translateY(var(--card-lift,-2px));
+  border-color:var(--line-strong);
+  box-shadow:var(--e2,0 0 0 1px var(--line-strong),var(--raw-shadow-lg));
+}
+.ocs-card--lift:active{transform:translateY(-1px)}
+
+/* ============================================================================
+   2. 按钮
+   .ocs-btn  基础；变体 .primary / .good / .bad / .ghost / .mini
+   状态：hover / active / focus-visible / disabled 全覆盖
+   ============================================================================ */
+.ocs-btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;
+  padding:7px 14px;border-radius:var(--r-sm);
+  border:1px solid var(--line-strong);background:transparent;color:var(--text-dim);
+  font:inherit;font-size:12.5px;line-height:1.25;cursor:pointer;white-space:nowrap;
+  box-shadow:inset 0 1px 0 color-mix(in srgb,var(--text) 6%,transparent);
+  transition:background var(--d-fast) var(--ease),color var(--d-fast) var(--ease),
+             border-color var(--d-fast) var(--ease),transform var(--d-fast) var(--ease),
+             box-shadow var(--d-fast) var(--ease);
+}
+.ocs-btn:hover{
+  background:var(--surface-2);color:var(--text);transform:translateY(-1px);
+  box-shadow:inset 0 1px 0 color-mix(in srgb,var(--text) 7%,transparent),
+             0 6px 18px rgba(0,0,0,.16);
+}
+.ocs-btn:active{transform:translateY(1px);box-shadow:none}
+.ocs-btn:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
+.ocs-btn:disabled{opacity:.45;cursor:not-allowed;pointer-events:none;box-shadow:none}
+
+.ocs-btn.primary{
+  background:linear-gradient(135deg,var(--accent),var(--accent-2));
+  border-color:transparent;color:#04121a;font-weight:600;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 4px 14px rgba(0,0,0,.14);
+}
+.ocs-btn.primary:hover{
+  background:linear-gradient(135deg,var(--accent),var(--accent-2));
+  color:#04121a;border-color:transparent;filter:brightness(1.04);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.28),0 7px 20px rgba(0,0,0,.18);
+}
+/* porcelain 的 accent 底配深字对比不足，沿用全局规则换白字 */
+body[data-theme="porcelain"] .ocs-btn.primary,
+body[data-theme="porcelain"] .ocs-btn.primary:hover{
+  background:linear-gradient(135deg,var(--accent),var(--accent-2));color:#fff;
+}
+
+.ocs-btn.good{color:var(--ok-ink);border-color:color-mix(in srgb,var(--ok) 40%,transparent)}
+.ocs-btn.good:hover{background:color-mix(in srgb,var(--ok) 12%,transparent);color:var(--ok-ink)}
+.ocs-btn.bad{color:var(--bad-ink);border-color:color-mix(in srgb,var(--bad) 40%,transparent)}
+.ocs-btn.bad:hover{background:color-mix(in srgb,var(--bad) 12%,transparent);color:var(--bad-ink)}
+.ocs-btn.ghost{border-color:transparent;background:transparent}
+.ocs-btn.ghost:hover{background:var(--surface-2)}
+.ocs-btn.mini{font-size:11.5px;padding:3px 10px;border-color:transparent;color:var(--text-faint)}
+.ocs-btn.mini:hover{color:var(--text);background:var(--surface-2)}
+
+/* ============================================================================
+   3. 输入控件 .ocs-field（input / select / textarea）
+   ============================================================================ */
+.ocs-field{
+  min-height:30px;padding:6px 10px;border-radius:var(--r-sm);
+  border:1px solid var(--field-border,var(--line));background:var(--field-bg,var(--surface-2));
+  color:var(--text);font:inherit;font-size:12.5px;outline:none;
+  transition:border-color var(--d-fast) var(--ease),box-shadow var(--d-fast) var(--ease);
+}
+.ocs-field::placeholder{color:var(--text-faint)}
+.ocs-field:hover{border-color:var(--line-strong)}
+.ocs-field:focus{border-color:var(--text-dim);box-shadow:0 0 0 3px var(--focus-ring)}
+.ocs-field:disabled{opacity:.45;cursor:not-allowed}
+
+/* ============================================================================
+   4. 通知（Toast）
+   容器 .ocs-toasts；项 .ocs-toast + 类型 .is-info / .is-ok / .is-warn / .is-error
+   动作按钮 .ocs-toast__action；退场 .is-out
+   ============================================================================ */
+.ocs-toasts{
+  position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:100000;
+  display:flex;flex-direction:column;align-items:center;gap:8px;
+  max-width:min(680px,calc(100vw - 24px));pointer-events:none;
+}
+.ocs-toast{
+  pointer-events:auto;display:flex;align-items:center;gap:10px;
+  max-width:100%;padding:9px 13px;border-radius:12px;
+  border:1px solid var(--toast-border);background:var(--toast-bg);color:var(--toast-ink);
+  box-shadow:var(--e2,0 12px 32px rgba(0,0,0,.3));font:13px/1.5 "Segoe UI","PingFang SC","Microsoft YaHei UI",sans-serif;
+  animation:ocs-toast-in var(--d-med) var(--ease) both;
+}
+.ocs-toast.is-out{animation:ocs-toast-out var(--d-fast) var(--ease) both}
+.ocs-toast__dot{width:7px;height:7px;border-radius:50%;flex:none}
+.ocs-toast.is-info .ocs-toast__dot{background:var(--accent)}
+.ocs-toast.is-ok   .ocs-toast__dot{background:var(--ok)}
+.ocs-toast.is-warn .ocs-toast__dot{background:var(--warn)}
+.ocs-toast.is-error .ocs-toast__dot{background:var(--bad)}
+.ocs-toast__msg{overflow:hidden;text-overflow:ellipsis}
+.ocs-toast__action{
+  flex:0 0 auto;padding:4px 10px;border-radius:8px;cursor:pointer;
+  border:1px solid var(--line-strong);background:var(--surface-2);color:var(--text-dim);
+  font:inherit;font-size:12px;transition:color var(--d-fast) var(--ease),background var(--d-fast) var(--ease);
+}
+.ocs-toast__action:hover{color:var(--text);background:var(--line)}
+.ocs-toast__action:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
+
+@keyframes ocs-toast-in{
+  from{opacity:0;transform:translateY(-8px)}
+  to{opacity:1;transform:none}
+}
+@keyframes ocs-toast-out{
+  from{opacity:1;transform:none}
+  to{opacity:0;transform:translateY(-6px)}
+}
+
+/* ============================================================================
+   5. 骨架屏 .ocs-skeleton（--text / --block）
+   ============================================================================ */
+.ocs-skeleton{
+  position:relative;overflow:hidden;background:var(--skeleton);border-radius:var(--r-sm);
+}
+.ocs-skeleton::after{
+  content:"";position:absolute;inset:0;transform:translateX(-100%);
+  background:linear-gradient(90deg,transparent,var(--skeleton-shine),transparent);
+  animation:ocs-skeleton-shine 1.3s var(--ease) infinite;
+}
+.ocs-skeleton--text{height:12px;margin:6px 0}
+.ocs-skeleton--row{height:18px;border-radius:var(--r-sm)}
+.ocs-skeleton--block{height:64px;border-radius:var(--r-lg)}
+@keyframes ocs-skeleton-shine{
+  to{transform:translateX(100%)}
+}
+
+/* ============================================================================
+   6. 空态 .ocs-empty（可选 .ocs-empty__icon）
+   ============================================================================ */
+.ocs-empty{
+  text-align:center;color:var(--text-faint);padding:48px 20px;font-size:13px;line-height:1.8;
+}
+.ocs-empty__icon{
+  width:38px;height:38px;margin:0 auto 10px;border-radius:50%;
+  display:grid;place-items:center;font-size:18px;background:var(--surface-2);color:var(--text-faint);
+}
+
+/* ============================================================================
+   7. 标签胶囊 .ocs-chip（与页面既有 chip 视觉对齐，补聚焦态）
+   ============================================================================ */
+.ocs-chip{
+  font:inherit;font-size:11.5px;padding:4px 10px;border-radius:var(--r-pill,99px);
+  cursor:pointer;border:1px solid var(--line);background:transparent;color:var(--text-dim);
+  transition:color var(--d-fast) var(--ease),border-color var(--d-fast) var(--ease),background var(--d-fast) var(--ease),
+             transform var(--d-fast) var(--ease),box-shadow var(--d-fast) var(--ease);
+}
+.ocs-chip:hover{
+  border-color:var(--line-strong);color:var(--text);transform:translateY(-1px);
+  box-shadow:0 4px 12px rgba(0,0,0,.12);
+}
+.ocs-chip:active{transform:translateY(1px);box-shadow:none}
+.ocs-chip:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
+.ocs-chip:disabled{opacity:.45;cursor:not-allowed;pointer-events:none;box-shadow:none}
+.ocs-chip.on{background:var(--accent-soft);color:var(--accent);border-color:transparent;font-weight:600}
+body[data-theme="porcelain"] .ocs-chip.on{background:var(--accent-soft);color:var(--accent)}
+
+/* ---------- 动效降级：与各页 reduced-motion 对齐 ---------- */
+@media (prefers-reduced-motion: reduce){
+  .ocs-card--lift,.ocs-btn,.ocs-chip,.ocs-field,.ocs-toast,.ocs-skeleton::after{
+    transition:none !important;animation:none !important;
+    transform:none !important;box-shadow:none !important;
+  }
+  .ocs-btn.primary{box-shadow:none}
+  .ocs-btn.primary:hover{filter:none}
+  .ocs-skeleton::after{display:none}
+}

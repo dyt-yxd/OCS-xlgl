@@ -5,55 +5,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>错题本 · 待裁决疑点 · OCS 小管家</title>
+<link rel="stylesheet" href="lib/ocs-theme.css">
+<link rel="stylesheet" href="lib/ocs-ui.css">
 <style>
-  /* ===== 令牌 · 三层（与 console / show 同一套） ===== */
-
-  /* 1. 原始层 */
-  body[data-theme="aurora"]{
-    --raw-bg:#070a10; --raw-surface:#0f1520; --raw-surface-2:#151d29;
-    --raw-line:#1e2834; --raw-line-2:#2b3746;
-    --raw-text:#edf1f7; --raw-text-dim:#8b96a8; --raw-text-faint:#7e8692;
-    --raw-accent:#3ca2dd; --raw-accent-2:#7783cf;
-    --raw-ok:#66cc90; --raw-bad:#cc6677;
-    --raw-light:rgba(60,162,221,.10); --raw-shadow-lg:0 24px 60px rgba(0,0,0,.55);
-  }
-  body[data-theme="porcelain"]{
-    --raw-bg:#f4f4ef; --raw-surface:#ffffff; --raw-surface-2:#fbfbf7;
-    --raw-line:#e3e3da; --raw-line-2:#cdcec2;
-    --raw-text:#14161a; --raw-text-dim:#5f6875; --raw-text-faint:#686e77;
-    --raw-accent:#186c91; --raw-accent-2:#6d44a7;
-    --raw-ok:#3caa6a; --raw-bad:#aa3c45;
-    --raw-light:rgba(24,108,145,.07); --raw-shadow-lg:0 20px 50px rgba(18,22,30,.14);
-    --ok-ink:color-mix(in srgb,var(--ok) 60%,var(--text));
-  }
-  body[data-theme="magma"]{
-    --raw-bg:#0d0705; --raw-surface:#160d09; --raw-surface-2:#1e120c;
-    --raw-line:#2a1a12; --raw-line-2:#3b251a;
-    --raw-text:#f5efea; --raw-text-dim:#a08d82; --raw-text-faint:#8b7d76;
-    --raw-accent:#e96e3a; --raw-accent-2:#deb554;
-    --raw-ok:#66cc90; --raw-bad:#cc6677;
-    --raw-light:rgba(233,110,58,.10); --raw-shadow-lg:0 24px 60px rgba(0,0,0,.6);
-  }
-  body[data-theme="abyss"], body[data-theme="midnight"]{
-    --raw-bg:#08090d; --raw-surface:#101319; --raw-surface-2:#171b23;
-    --raw-line:#232833; --raw-line-2:#333a49;
-    --raw-text:#e9ecf2; --raw-text-dim:#8b93a3; --raw-text-faint:#828a97;
-    --raw-accent:#7b93b8; --raw-accent-2:#9aa8c4;
-    --raw-ok:#66cc90; --raw-bad:#cc6677;
-    --raw-light:rgba(123,147,184,.10); --raw-shadow-lg:0 24px 60px rgba(0,0,0,.6);
-  }
-
-  /* 2. 语义层 */
-  body{
-    --bg:var(--raw-bg); --surface:var(--raw-surface); --surface-2:var(--raw-surface-2);
-    --line:var(--raw-line); --line-strong:var(--raw-line-2);
-    --text:var(--raw-text); --text-dim:var(--raw-text-dim); --text-faint:var(--raw-text-faint);
-    --accent:var(--raw-accent); --accent-2:var(--raw-accent-2);
-    --accent-soft:color-mix(in srgb,var(--raw-accent) 14%,transparent);
-    --ok:var(--raw-ok); --bad:var(--raw-bad);
-    --ok-ink:color-mix(in srgb,var(--ok) 72%,var(--text));
-    --bad-ink:color-mix(in srgb,var(--bad) 72%,var(--text));
-  }
+  /* 主题色值与语义层由 lib/ocs-theme.css 提供；这里只保留页面级令牌与组件规则。 */
 
   /* 3. 层级 / 尺度层 */
   body{
@@ -82,9 +37,13 @@
   .meta{color:var(--text-dim);font-size:13.5px;margin-bottom:var(--s3);max-width:760px}
   .themes{display:flex;gap:6px;flex:none;padding-top:4px}
   .themes button{width:20px;height:20px;padding:2px;border-radius:50%;border:2px solid transparent;
-    background:transparent;transition:border-color var(--d-fast) var(--ease)}
-  .themes button:hover{border-color:var(--line-strong)}
-  .themes button.on{border-color:var(--text)}
+    background:transparent;transition:border-color var(--d-fast) var(--ease),transform var(--d-fast) var(--ease),
+    box-shadow var(--d-fast) var(--ease)}
+  .themes button:hover{border-color:var(--line-strong);transform:translateY(-1px)}
+  .themes button:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
+  .themes button:active{transform:translateY(1px)}
+  .themes button:disabled{opacity:.45;cursor:not-allowed;pointer-events:none}
+  .themes button.on{border-color:var(--text);box-shadow:0 0 0 3px var(--accent-soft)}
   .themes button i{display:block;width:100%;height:100%;border-radius:50%}
   .t-aurora i{background:linear-gradient(135deg,#3ca2dd,#7783cf)}
   .t-porcelain i{background:linear-gradient(135deg,#fff,#186c91);border:1px solid #d5d5cd}
@@ -98,19 +57,8 @@
   .pill.due b{color:var(--accent)}
   .pill.ok b{color:var(--ok-ink)}
 
-  button{cursor:pointer;font-family:inherit;font-size:12.5px;padding:6px 14px;border-radius:var(--r-sm);
-    border:1px solid var(--line-strong);background:transparent;color:var(--text-dim);
-    transition:background var(--d-fast) var(--ease),color var(--d-fast) var(--ease),border-color var(--d-fast) var(--ease)}
-  button:hover{background:var(--surface-2);color:var(--text);border-color:var(--line-strong)}
-  button.primary{background:var(--accent);color:var(--bg);border-color:transparent}
-  button.primary:hover{background:var(--accent);color:var(--bg);border-color:var(--line-strong)}
-  button.good{color:var(--ok-ink);border-color:color-mix(in srgb,var(--ok) 40%,transparent)}
-  button.good:hover{background:color-mix(in srgb,var(--ok) 12%,transparent);color:var(--ok-ink)}
-  button.bad{color:var(--bad-ink);border-color:color-mix(in srgb,var(--bad) 40%,transparent)}
-  button.bad:hover{background:color-mix(in srgb,var(--bad) 12%,transparent);color:var(--bad-ink)}
-  button.mini{font-size:11.5px;padding:3px 10px;border-color:transparent;color:var(--text-faint)}
-  button.mini:hover{color:var(--text);background:var(--surface-2)}
-  button:disabled{opacity:.45;cursor:not-allowed}
+  button{cursor:pointer;font-family:inherit}
+  /* 按钮视觉/四态统一由 lib/ocs-ui.css 的 .ocs-btn 提供；主题色片仍用 .themes button。 */
 
   .item{background:var(--surface);border-radius:var(--r-lg);padding:var(--s2) var(--s3);
     margin-bottom:10px;position:relative;overflow:hidden}
@@ -138,15 +86,16 @@
     display:flex;flex-direction:column;gap:10px}
   .fixbox .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
   .fixbox label{font-size:12.5px;color:var(--text-dim)}
-  .chip{min-width:34px;padding:5px 10px;border-radius:var(--r-sm);border:1px solid var(--line-strong);
-    background:transparent;color:var(--text);font-variant-numeric:tabular-nums}
+  .chip{min-width:34px;padding:5px 10px;border-radius:var(--r-sm);font-variant-numeric:tabular-nums}
   .chip.on{background:var(--accent-soft);border-color:transparent;color:var(--accent)}
   .fixbox input{flex:1;min-width:160px;padding:6px 10px;border-radius:var(--r-sm);
-    border:1px solid var(--line-strong);background:var(--surface);color:var(--text);font-family:inherit;font-size:13px}
+    border:1px solid var(--line-strong);background:var(--surface);color:var(--text);font-family:inherit;font-size:13px;outline:none;
+    transition:border-color var(--d-fast) var(--ease),box-shadow var(--d-fast) var(--ease)}
+  .fixbox input:focus{border-color:var(--text-dim);box-shadow:0 0 0 3px var(--focus-ring)}
   .hint{font-size:11.5px;color:var(--text-faint)}
 
-  .empty{text-align:center;color:var(--text-faint);padding:70px 0;font-size:13.5px;
-    background:var(--surface);border-radius:var(--r-lg)}
+  .empty{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg)}
+  .empty .ocs-btn{margin-top:10px}
 
   @keyframes itemIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
   .item{animation:itemIn var(--d-slow) var(--ease) both}
@@ -184,7 +133,10 @@
   <div class="head">
     <div>
       <h1><span class="a">错题本</span> · 待裁决疑点</h1>
-      <div class="meta">这里是小管家自己记下的疑点，不是人的复习本。逐条判一句：机器答错了就「订正答案」，题库/尺子错了就「机器没错」。判完的卡片留在「已订正 / 误报」里可查。</div>
+      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;max-width:760px">
+        <div class="meta">这里是小管家自己记下的疑点，不是人的复习本。逐条判一句：机器答错了就「订正答案」，题库/尺子错了就「机器没错」。判完的卡片留在「已订正 / 误报」里可查。</div>
+        <span id="version-badge" hidden style="font-size:11.5px;color:var(--text-dim);white-space:nowrap"></span>
+      </div>
     </div>
     <div class="themes">
       <button class="t-aurora on" data-t="aurora" title="极光"><i></i></button>
@@ -202,24 +154,32 @@
       <span class="pill">本周新增 <b id="c-week">0</b></span>
     </div>
     <span class="grow" style="flex:1"></span>
-    <button id="f-pending" class="primary">看待裁决</button>
-    <button id="f-fixed">已订正</button>
-    <button id="f-dismissed">误报</button>
-    <button id="f-all">全部</button>
-    <button id="refresh">刷新</button>
+    <button type="button" id="f-pending" class="primary ocs-btn">看待裁决</button>
+    <button type="button" id="f-fixed" class="ocs-btn">已订正</button>
+    <button type="button" id="f-dismissed" class="ocs-btn">误报</button>
+    <button type="button" id="f-all" class="ocs-btn">全部</button>
+    <button type="button" id="refresh" class="ocs-btn">刷新</button>
   </div>
 
-  <div id="list"></div>
+  <div id="list" aria-live="polite">
+    <div class="ocs-skeleton ocs-skeleton--block" style="margin-bottom:10px"></div>
+    <div class="ocs-skeleton ocs-skeleton--block" style="margin-bottom:10px"></div>
+    <div class="ocs-skeleton ocs-skeleton--block"></div>
+  </div>
 </div>
 
 <div class="undo" id="undoBar" hidden>
   <span id="undoText"></span>
-  <button class="mini" id="undoBtn">撤销上一步</button>
+  <button type="button" class="mini ocs-btn" id="undoBtn">撤销上一步</button>
 </div>
 
+<script src="lib/ocs-theme.js"></script>
+<script src="lib/ocs-ui.js"></script>
+<script src="lib/ocs-poll.js"></script>
 <script>
   let items = [];
   let stats = {};
+  let loadError = false;
   let filter = "pending";          // pending | fixed | dismissed | all
   let skipped = new Set();         // 「稍后再看」：只在本次会话里压住，不改任何状态
   let openFix = null;              // 正在订正的卡片 id
@@ -228,18 +188,8 @@
 
   const CLOSED_TEXT = {fixed:"已订正", dismissed:"误报"};
 
-  /* ===== 主题 ===== */
-  const THEME_ALIAS = {midnight:'abyss'};
-  function normalizeTheme(t){ return THEME_ALIAS[t] || t; }
-  function applyTheme(t){
-    t = normalizeTheme(t);
-    document.body.dataset.theme = t;
-    document.querySelectorAll('.themes button').forEach(b=>b.classList.toggle('on', b.dataset.t===t));
-    try{ localStorage.setItem('ocs-theme', t); }catch(e){}
-  }
-  document.querySelectorAll('.themes button').forEach(b=>b.addEventListener('click', ()=>applyTheme(b.dataset.t)));
-  try{ const s = localStorage.getItem('ocs-theme'); if(s) applyTheme(s); }catch(e){}
-  try{ const q = new URLSearchParams(location.search).get('theme'); if(q) applyTheme(q); }catch(e){}
+  /* ===== 主题（共享运行时） ===== */
+  OCSTheme.init();
 
   function fmtTime(ts){
     try{ return new Date(ts * 1000).toLocaleString("zh-CN", {hour12:false}); }
@@ -270,10 +220,31 @@
     return out.reverse();
   }
 
+  let csrfWarned = false;
+  function csrfToken(){
+    try{
+      const meta = document.querySelector('meta[name="csrf-token"]');
+      if(meta && meta.content) return meta.content;
+      if(typeof window.__OCS_CSRF__ === "string") return window.__OCS_CSRF__;
+    }catch(e){}
+    return "";
+  }
+
   async function post(url, body){
-    const r = await fetch(url, {method:"POST",
-      headers:{"Content-Type":"application/json"}, body:JSON.stringify(body||{})});
-    try{ return await r.json(); }catch(e){ return {ok:false, error:"响应不是 JSON"}; }
+    try{
+      const token = csrfToken();
+      const headers = {"Content-Type":"application/json"};
+      if(token){
+        headers["X-CSRF-Token"] = token;
+      }else if(!csrfWarned){
+        csrfWarned = true;
+        console.warn("未找到 CSRF token，写操作可能被面板拒绝；请刷新页面后重试。");
+      }
+      const r = await fetch(url, {method:"POST", headers, body:JSON.stringify(body||{})});
+      try{ return await r.json(); }catch(e){ return {ok:false, error:"响应不是 JSON"}; }
+    }catch(e){
+      return {ok:false, error:"无法连接本地面板，请稍后重试"};
+    }
   }
 
   function render(){
@@ -292,9 +263,14 @@
     view.sort((a,b)=>(b.ts||0)-(a.ts||0));
 
     if(!view.length){
-      const msg = filter === "pending" ? "当前没有待裁决的疑点"
-        : (filter === "fixed" ? "还没有订正过的记录" : (filter === "dismissed" ? "还没有判过「机器没错」的记录" : "错题本还是空的"));
-      list.innerHTML = '<div class="empty">'+msg+'</div>';
+      const msg = loadError ? "错题本暂不可用，请稍后重试"
+        : (filter === "pending" ? "当前没有待裁决的疑点"
+        : (filter === "fixed" ? "还没有订正过的记录" : (filter === "dismissed" ? "还没有判过「机器没错」的记录" : "错题本还是空的")));
+      list.innerHTML = '<div class="empty ocs-empty">'
+        + '<div class="ocs-empty__icon">'+(loadError ? '!' : '∅')+'</div>'
+        + '<div>'+msg+'</div>'
+        + (loadError ? '<button type="button" class="ocs-btn primary" onclick="load()">重试</button>' : '')
+        + '</div>';
       return;
     }
     list.innerHTML = view.map((x,i)=>{
@@ -303,20 +279,20 @@
       const opts = parseOpts(x.content);
       const fixing = openFix === x.id;
       const chips = opts.map(([k,v]) =>
-        '<button class="chip '+(picked[x.id]===k?"on":"")+'" onclick="pick(\''+x.id+'\',\''+k+'\')" title="'+esc(v)+'">'+k+'</button>').join("");
+        '<button type="button" class="chip ocs-chip '+(picked[x.id]===k?"on":"")+'" onclick="pick(\''+x.id+'\',\''+k+'\')" title="'+esc(v)+'">'+k+'</button>').join("");
       const fixForm = fixing ? `
         <div class="fixbox">
           <div class="row"><label>正确答案</label>${chips || '<span class="hint">这题没有可识别的选项，直接在右边输入</span>'}
-            <input id="ans-${x.id}" placeholder="${opts.length? '也可以直接写选项文字（填空/问答）' : '填写正确答案'}" value="${esc(picked[x.id]||'')}">
+            <input class="ocs-field" id="ans-${x.id}" placeholder="${opts.length? '也可以直接写选项文字（填空/问答）' : '填写正确答案'}" value="${esc(picked[x.id]||'')}">
           </div>
           <div class="row">
-            <button class="good" onclick="submitFix('${x.id}')">${memoryFeedback ? '确认订正，写入记忆' : '确认订正'}</button>
-            <button class="mini" onclick="cancelFix()">取消</button>
+            <button type="button" class="good ocs-btn" onclick="submitFix('${x.id}')">${memoryFeedback ? '确认订正，写入记忆' : '确认订正'}</button>
+            <button type="button" class="mini ocs-btn" onclick="cancelFix()">取消</button>
             <span class="hint">${memoryFeedback ? '写入后 verify=人工判系统对，模型与题库都不再翻案' : '只改错题本，不改记忆库（写回开关未开启）'}</span>
           </div>
         </div>` : "";
       return `
-      <div class="item ${closed?'closed':'pending'}" style="animation-delay:${Math.min(i*40,240)}ms">
+      <div class="item ocs-card ${closed?'closed':'pending'}" style="animation-delay:${Math.min(i*40,240)}ms">
         <div class="tags">
           <span class="tag reason">${esc(x.reason || "疑似答错")}</span>
           <span class="tag">来源：${esc(x.source || "未知")}</span>
@@ -330,29 +306,48 @@
         ${fixForm}
         <div class="acts">
           ${closed
-            ? '<button onclick="doRestart(\''+x.id+'\')">拉回待裁决</button>'
-            : '<button class="primary" onclick="startFix(\''+x.id+'\')">订正答案</button>'+
-              '<button class="good" onclick="doDismiss(\''+x.id+'\')">机器没错</button>'+
-              '<button class="mini" onclick="doLater(\''+x.id+'\')">稍后再看</button>'}
+            ? '<button type="button" class="ocs-btn" onclick="doRestart(\''+x.id+'\')">拉回待裁决</button>'
+            : '<button type="button" class="primary ocs-btn" onclick="startFix(\''+x.id+'\')">订正答案</button>'+
+              '<button type="button" class="good ocs-btn" onclick="doDismiss(\''+x.id+'\')">机器没错</button>'+
+              '<button type="button" class="mini ocs-btn" onclick="doLater(\''+x.id+'\')">稍后再看</button>'}
           <span class="grow"></span>
-          <button class="mini" onclick="doRemove('${x.id}')">删除</button>
+          <button type="button" class="mini ocs-btn" onclick="doRemove('${x.id}')">删除</button>
         </div>
       </div>`;
     }).join("");
   }
 
   let memoryFeedback = false;      // 订正是否写回记忆（默认关，由后端配置决定）
+  /* 通知统一走共享交互层 lib/ocs-ui.js；保留 ocsNotice / ocsNoticeHide 签名。 */
+  function ocsNotice(message, retry, type){
+    if (typeof OCSUi === "undefined") return;
+    OCSUi.toast(message, type || "info", {
+      retry: (typeof retry === "function") ? retry : undefined
+    });
+  }
+  function ocsNoticeHide(){ if (typeof OCSUi !== "undefined") OCSUi.hideAll(); }
 
   async function load(){
+    const list = document.getElementById("list");
+    if (list) list.setAttribute("aria-busy", "true");
     try{
       const r = await fetch("/api/wrongbook", {cache:"no-store"});
-      const data = await r.json();
+      let data;
+      try{ data = await r.json(); }catch(e){ throw new Error("接口返回格式异常"); }
+      if (data && data.error) throw new Error(data.error);
+      if (!r.ok || (data && data.ok === false)) throw new Error("数据接口暂不可用");
       items = data.items || [];
       stats = data.stats || {};
       memoryFeedback = !!data.memory_feedback;
+      loadError = false;
       restoreUndo(data.last_action);
-    }catch(e){ items = []; stats = {}; }
+      ocsNoticeHide();
+    }catch(e){
+      items = []; stats = {}; loadError = true;
+      ocsNotice("错题本未就绪：" + ((e && e.message) || "无法读取数据") + "，将自动重试。", load, "error");
+    }
     render();
+    if (list) list.setAttribute("aria-busy", "false");
   }
 
   /* 刷新页面后：上一步还在 10 秒窗口内就把撤销条按剩余秒数亮回来 */
@@ -448,9 +443,32 @@
     document.getElementById("f-"+k).onclick = ()=>setFilter(k);
   });
   document.getElementById("refresh").onclick = load;
-  load();
+  // 轮询与 visibilitychange 统一由 lib/ocs-poll.js 调度；旧 pollBusy / schedulePoll(10000) 样板已移除。
   // 自动刷新只在"没有展开的订正表单"时跑：否则 10 秒一到整页重渲染，正在填的答案会被抹掉
-  setInterval(()=>{ if(openFix === null && !document.hidden) load(); }, 10000);
+  if (!document.hidden) ocsNotice("正在加载…");
+  OCSPoll.start({
+    run: load,
+    interval: 10000,
+    shouldSkip: () => openFix !== null
+  });
+</script>
+<script>
+(function(){
+  var badge = document.getElementById('version-badge');
+  if (!badge || typeof window.fetch !== 'function') return;
+  window.fetch('/api/version', {cache: 'no-store'}).then(function(r){
+    if (!r.ok) throw new Error('version unavailable');
+    return r.json();
+  }).then(function(data){
+    var version = data && typeof data.version === 'string' ? data.version.trim() : '';
+    if (!version) throw new Error('version missing');
+    badge.textContent = version;
+    badge.hidden = false;
+  }).catch(function(){
+    badge.textContent = '';
+    badge.hidden = true;
+  });
+})();
 </script>
 </body>
 </html>

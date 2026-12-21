@@ -5,89 +5,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OCS · 运行控制台</title>
+<link rel="stylesheet" href="lib/ocs-theme.css">
+<link rel="stylesheet" href="lib/ocs-ui.css">
 <style>
-  /* ===================================================================
-     令牌 · 三层
-     1) 原始层 body[data-theme]  只放色值，四主题各一份
-     2) 语义层 body               --bg --surface --surface-2 --line --text --text-dim --accent --accent-soft
-     3) 层级层 body               --e0/--e1/--e2 · --r-sm/--r/--r-lg · --s1..--s6
-     改一个颜色只改原始层一处；老规则名保留为别名，避免遗留规则断色。
-     =================================================================== */
-
-  /* ---------- 1. 原始层 ---------- */
-  body[data-theme="aurora"]{
-    --raw-bg:#070a10; --raw-surface:#0f1520; --raw-surface-2:#151d29;
-    --raw-line:#1e2834; --raw-line-2:#2b3746;
-    --raw-text:#edf1f7; --raw-text-dim:#8b96a8; --raw-text-faint:#7e8692;
-    --raw-accent:#3ca2dd; --raw-accent-2:#7783cf;
-    --raw-ok:#66cc90; --raw-bad:#cc6677; --raw-warn:#ccaa66;
-    --raw-d1:#66a2cc; --raw-d2:#9066cc; --raw-d3:#cc6699; --raw-d4:#cc8b66; --raw-d5:#66cc9c;
-    --raw-light:rgba(60,162,221,.10); --raw-shadow:0 1px 2px rgba(0,0,0,.28);
-    --raw-shadow-lg:0 24px 60px rgba(0,0,0,.55);
-  }
-  body[data-theme="porcelain"]{
-    --raw-bg:#f4f4ef; --raw-surface:#ffffff; --raw-surface-2:#fbfbf7;
-    --raw-line:#e3e3da; --raw-line-2:#cdcec2;
-    --raw-text:#14161a; --raw-text-dim:#5f6875; --raw-text-faint:#686e77;
-    --raw-accent:#186c91; --raw-accent-2:#6d44a7;
-    --raw-ok:#3caa6a; --raw-bad:#aa3c45; --raw-warn:#aa813c;
-    --raw-d1:#3c7caa; --raw-d2:#6a3caa; --raw-d3:#aa3c73; --raw-d4:#aa643c; --raw-d5:#339977;
-    --raw-light:rgba(24,108,145,.07); --raw-shadow:0 1px 2px rgba(18,22,30,.06);
-    --raw-shadow-lg:0 20px 50px rgba(18,22,30,.14);
-    /* porcelain 的 ok 绿比主文字浅，混得越多越浅；60% 才过 4.5 */
-    --ok-ink:color-mix(in srgb,var(--ok) 60%,var(--text));
-  }
-  body[data-theme="magma"]{
-    --raw-bg:#0d0705; --raw-surface:#160d09; --raw-surface-2:#1e120c;
-    --raw-line:#2a1a12; --raw-line-2:#3b251a;
-    --raw-text:#f5efea; --raw-text-dim:#a08d82; --raw-text-faint:#8b7d76;
-    --raw-accent:#e96e3a; --raw-accent-2:#deb554;
-    --raw-ok:#66cc90; --raw-bad:#cc6677; --raw-warn:#ccaa66;
-    --raw-d1:#66a2cc; --raw-d2:#9066cc; --raw-d3:#cc6699; --raw-d4:#cc8b66; --raw-d5:#66cc9c;
-    --raw-light:rgba(233,110,58,.10); --raw-shadow:0 1px 2px rgba(0,0,0,.34);
-    --raw-shadow-lg:0 24px 60px rgba(0,0,0,.6);
-  }
-  body[data-theme="abyss"], body[data-theme="midnight"]{
-    --raw-bg:#08090d; --raw-surface:#101319; --raw-surface-2:#171b23;
-    --raw-line:#232833; --raw-line-2:#333a49;
-    --raw-text:#e9ecf2; --raw-text-dim:#8b93a3; --raw-text-faint:#828a97;
-    --raw-accent:#7b93b8; --raw-accent-2:#9aa8c4;
-    --raw-ok:#66cc90; --raw-bad:#cc6677; --raw-warn:#ccaa66;
-    --raw-d1:#66a2cc; --raw-d2:#9066cc; --raw-d3:#cc6699; --raw-d4:#cc8b66; --raw-d5:#66cc9c;
-    --raw-light:rgba(123,147,184,.10); --raw-shadow:0 1px 2px rgba(0,0,0,.34);
-    --raw-shadow-lg:0 24px 60px rgba(0,0,0,.6);
-  }
-
-  /* ---------- 2. 语义层 ----------
-     必须挂在 body 上：自定义属性里的 var() 是在「声明它的元素」上求值的，
-     放到 :root 会拿不到 body[data-theme] 里的原始色，整页会退回默认白底。 */
-  body{
-    --bg:var(--raw-bg);
-    --surface:var(--raw-surface);
-    --surface-2:var(--raw-surface-2);
-    --line:var(--raw-line);
-    --line-strong:var(--raw-line-2);
-    --text:var(--raw-text);
-    --text-dim:var(--raw-text-dim);
-    --text-faint:var(--raw-text-faint);
-    --accent:var(--raw-accent);
-    --accent-2:var(--raw-accent-2);
-    --accent-soft:color-mix(in srgb,var(--raw-accent) 14%,transparent);
-    --ok:var(--raw-ok); --bad:var(--raw-bad); --warn:var(--raw-warn);
-    /* 语义色当文字用时按 72% 混主文字色：暗色三主题实测 5.0–6.5，全部过 4.5。
-       浅底的 porcelain 是例外——它的 ok 绿比主文字浅，混得越多越浅（72%→4.33、78%→3.92、80%→3.77），
-       72% 落在页底只有 4.33，所以 porcelain 在主题块里单独覆盖 --ok-ink 为 60%（对白卡 6.03、对页底 5.47）。 */
-    --ok-ink:color-mix(in srgb,var(--ok) 72%,var(--text));
-    --bad-ink:color-mix(in srgb,var(--bad) 72%,var(--text));
-    --warn-ink:color-mix(in srgb,var(--warn) 72%,var(--text));
-    --d1:var(--raw-d1); --d2:var(--raw-d2); --d3:var(--raw-d3); --d4:var(--raw-d4); --d5:var(--raw-d5);
-    /* 兼容别名：遗留规则继续可用，改色仍只需动原始层 */
-    --panel:var(--surface); --panel-2:var(--surface-2);
-    --stroke:var(--line); --stroke-2:var(--line-strong);
-    --txt:var(--text); --dim:var(--text-dim); --dim2:var(--text-faint);
-    --a1:var(--accent); --a2:var(--accent-2);
-    --c1:var(--d1); --c2:var(--d2); --c3:var(--d3); --c4:var(--d4); --c5:var(--d5);
-  }
+  /* 主题色值与语义层由 lib/ocs-theme.css 提供；这里只保留页面级令牌与组件规则。 */
 
   /* ---------- 3. 层级 / 尺度层（同样挂 body，理由同上） ---------- */
   body{
@@ -138,10 +59,14 @@
   .themes button{
     width:22px;height:22px;border-radius:50%;cursor:pointer;
     border:2px solid transparent;background:transparent;padding:2px;
-    transition:border-color var(--d-fast) var(--ease);
+    transition:border-color var(--d-fast) var(--ease),transform var(--d-fast) var(--ease),
+               box-shadow var(--d-fast) var(--ease);
   }
-  .themes button:hover{border-color:var(--line-strong)}
-  .themes button.on{border-color:var(--text)}
+  .themes button:hover{border-color:var(--line-strong);transform:translateY(-1px)}
+  .themes button:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
+  .themes button:active{transform:translateY(1px)}
+  .themes button:disabled{opacity:.45;cursor:not-allowed;pointer-events:none}
+  .themes button.on{border-color:var(--text);box-shadow:0 0 0 3px var(--accent-soft)}
   .themes button i{display:block;width:100%;height:100%;border-radius:50%}
   /* 主题色片本身就是四个主题的预览，是这里唯一需要渐变的地方 */
   .t-aurora i{background:linear-gradient(135deg,#3ca2dd,#7783cf)}
@@ -182,8 +107,6 @@
   /* KPI：非对称，主数字占大格，次要三项竖排在右 */
   .kpi-row{display:grid;grid-template-columns:1.35fr 1fr;gap:var(--s2)}
   .kpi-main{
-    background:var(--surface);border-radius:var(--r-lg);
-    box-shadow:var(--e1);
     padding:var(--s3) var(--s3);
     display:flex;flex-direction:column;justify-content:space-between;
   }
@@ -275,16 +198,25 @@
     font-size:12.5px;outline:none;transition:border-color var(--d-fast) var(--ease);
     font-family:inherit;
   }
-  .search input:focus{border-color:var(--text-dim)}
+  .search input:focus{border-color:var(--text-dim);box-shadow:0 0 0 3px var(--focus-ring)}
+  .search input:hover{border-color:var(--line-strong)}
+  .search input:disabled{opacity:.45;cursor:not-allowed}
   .search .ic{position:absolute;left:9px;top:5px;font-size:12.5px;color:var(--text-faint)}
   .chips{display:flex;gap:6px;padding:0 var(--s3) 12px;flex-wrap:wrap}
   .chip{
     font-size:11.5px;padding:4px 10px;border-radius:var(--r-pill);cursor:pointer;
     border:1px solid var(--line);background:transparent;color:var(--text-dim);
-    transition:color var(--d-fast) var(--ease), border-color var(--d-fast) var(--ease), background var(--d-fast) var(--ease);font-family:inherit;
+    transition:color var(--d-fast) var(--ease), border-color var(--d-fast) var(--ease),
+               background var(--d-fast) var(--ease), transform var(--d-fast) var(--ease),
+               box-shadow var(--d-fast) var(--ease);font-family:inherit;
   }
-  .chip:hover{border-color:var(--line-strong);color:var(--text)}
+  .chip:hover{border-color:var(--line-strong);color:var(--text);transform:translateY(-1px);
+    box-shadow:0 4px 12px rgba(0,0,0,.12)}
+  .chip:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
+  .chip:active{transform:translateY(1px);box-shadow:none}
+  .chip:disabled{opacity:.45;cursor:not-allowed;pointer-events:none}
   .chip.on{background:var(--accent);color:#04121a;border-color:transparent;font-weight:600}
+  .chip.on:hover{box-shadow:0 0 0 3px var(--accent-soft)}
   /* porcelain 的 accent 底配深字只有 3.25:1（11px 小字要求 4.5），
      改用白字 + 与 navx 激活块同一个值 #186c91（5.85:1）；其余三主题深字本就达标，不动 */
   body[data-theme="porcelain"] .chip.on{background:#186c91;color:#fff}
@@ -292,8 +224,10 @@
   th{font-size:10.5px;color:var(--text-faint);text-align:left;font-weight:500;
     padding:6px 10px;border-bottom:1px solid var(--line)}
   td{padding:8px 10px;border-bottom:1px solid var(--line);font-size:12.5px;vertical-align:middle;overflow:hidden}
-  tr.row{cursor:pointer}
+  tr.row{cursor:pointer;transition:background var(--d-fast) var(--ease)}
   tr.row:hover td{background:var(--surface-2)}
+  tr.row:focus-visible{outline:2px solid var(--focus-ring);outline-offset:-2px}
+  tr.row:active td{background:var(--surface-2)}
   .tm{color:var(--text-faint);font-variant-numeric:tabular-nums;white-space:nowrap;width:56px}
   .qt{font-size:10.5px;padding:2px 7px;border-radius:4px;background:var(--surface-2);
       color:var(--text-dim);white-space:nowrap}
@@ -308,6 +242,8 @@
   .src.y{color:color-mix(in srgb,var(--d4) 72%,var(--text))}
   .du{color:var(--text-faint);text-align:right;font-variant-numeric:tabular-nums;width:52px}
   .nohit{padding:26px;text-align:center;color:var(--text-faint);font-size:12.5px}
+  .sk-row td{padding:10px;border-bottom:1px solid var(--line)}
+  .sk-row .ocs-skeleton{width:100%;margin:0}
 
   /* 侧栏：九个只能读的微块，用留白 + 小标题分区，不再各自套壳 */
   .ops-side{display:flex;flex-direction:column;gap:var(--s3)}
@@ -348,6 +284,7 @@
     font-size:11.5px;color:var(--text-faint);padding-top:var(--s2);border-top:1px solid var(--line)}
   footer a{color:var(--text-dim);text-decoration:none}
   footer a:hover{color:var(--accent)}
+  footer a:focus-visible{outline:2px solid var(--focus-ring);outline-offset:3px;border-radius:4px}
 
   /* ---------- 弹层 ---------- */
   .modal{
@@ -364,8 +301,12 @@
   @keyframes sheetIn{from{opacity:0;transform:scale(.95)}to{opacity:1;transform:none}}
   .sheet .close{position:absolute;right:14px;top:12px;width:28px;height:28px;border-radius:var(--r-sm);
     border:1px solid var(--line);background:transparent;color:var(--text-dim);cursor:pointer;
-    font-size:15px;line-height:1}
-  .sheet .close:hover{color:var(--text);border-color:var(--line-strong)}
+    font-size:15px;line-height:1;transition:color var(--d-fast) var(--ease),border-color var(--d-fast) var(--ease),
+    background var(--d-fast) var(--ease),transform var(--d-fast) var(--ease)}
+  .sheet .close:hover{color:var(--text);border-color:var(--line-strong);background:var(--surface-2)}
+  .sheet .close:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
+  .sheet .close:active{transform:translateY(1px)}
+  .sheet .close:disabled{opacity:.45;cursor:not-allowed}
   .sheet .mt{font-size:11.5px;color:var(--text-faint);margin-bottom:var(--s2)}
   .sheet h3{font-size:15px;font-weight:600;margin-bottom:var(--s2)}
   .sheet .qbox{font-size:13.5px;line-height:1.85;color:var(--text);
@@ -478,9 +419,9 @@
       </div>
 
       <div class="kpi-row">
-        <div class="kpi-main">
+        <div class="kpi-main ocs-card">
           <div class="lab">今日作答<span class="scope">含测试实例</span></div>
-          <div class="v" id="k-total">0</div>
+          <div class="v" id="k-total"><span class="ocs-skeleton ocs-skeleton--text" style="display:inline-block;width:120px;height:40px;margin:0;vertical-align:middle"></span></div>
           <div class="f" id="k-hour">近一小时 —</div>
         </div>
         <div class="kpi-stack">
@@ -504,7 +445,7 @@
     <section class="zone">
       <div class="zone-h"><h2>模型厂商</h2><span class="note">今日消费与余额 · 智谱按基准推算，DeepSeek 取接口真值</span></div>
       <div class="vendor-grid">
-        <div class="vendor" id="ven-zhipu">
+        <div class="vendor ocs-card" id="ven-zhipu">
           <div class="v-head"><span class="v-name">智谱 GLM</span><span class="v-tag" id="zp-tag">—</span></div>
           <div class="v-row"><span class="v-k">今日消费</span><span class="v-val big" id="zp-cost">—</span></div>
           <div class="v-row"><span class="v-k">现金余额</span><span class="v-val big" id="zp-bal">—</span></div>
@@ -512,7 +453,7 @@
           <div class="v-models" id="zp-models"></div>
           <div class="v-sub" id="zp-sub">—</div>
         </div>
-        <div class="vendor" id="ven-deepseek">
+        <div class="vendor ocs-card" id="ven-deepseek">
           <div class="v-head"><span class="v-name">DeepSeek</span><span class="v-tag" id="ds-tag">—</span></div>
           <div class="v-row"><span class="v-k">今日消费</span><span class="v-val big" id="ds-cost">—</span></div>
           <div class="v-row"><span class="v-k">账户余额</span><span class="v-val big" id="ds-bal">—</span></div>
@@ -527,7 +468,7 @@
     <section class="zone">
       <div class="zone-h"><h2>趋势与构成</h2><span class="note">近 60 分钟作答量 · 今日来源构成 · 各段耗时</span></div>
       <div class="chart-row">
-        <div class="chart-card">
+        <div class="chart-card ocs-card">
           <div class="chart-head">
             <div>
               <div class="lab">近 60 分钟作答量</div>
@@ -538,11 +479,11 @@
               <div>悬停柱体看具体分钟</div>
             </div>
           </div>
-          <div class="bars" id="bars"></div>
+          <div class="bars ocs-skeleton" id="bars"></div>
           <div class="axis"><span id="ax-a">—</span><span>30 分钟前</span><span id="ax-b">现在</span></div>
         </div>
 
-        <div class="donut-card">
+        <div class="donut-card ocs-card">
           <div class="lab">答案来源构成<span class="scope">今日口径</span></div>
           <div class="donut-wrap">
             <div class="donut">
@@ -569,10 +510,10 @@
           <div class="note tight" id="donut-note">本地守卫 = 不过网络、零延迟；题库 = 零成本直取。</div>
         </div>
 
-        <div class="speed">
+        <div class="speed ocs-card">
           <div class="lab" style="margin-bottom:8px">各段耗时<span class="scope">秒</span></div>
           <div class="spd-h"><span>来源</span><b>中位</b><b>P95</b></div>
-          <div id="spd"></div>
+          <div id="spd"><div class="ocs-skeleton ocs-skeleton--text"></div><div class="ocs-skeleton ocs-skeleton--text"></div><div class="ocs-skeleton ocs-skeleton--text"></div></div>
           <div class="note tight">道数为今日口径 · 中位/P95 按留存样本统计</div>
         </div>
       </div>
@@ -583,7 +524,7 @@
       <div class="zone-h"><h2>运行与日志</h2><span class="note">最近流水 · 跑批 / 测试实例 / 审计</span></div>
       <div class="ops-row">
 
-        <div class="flow-card">
+        <div class="flow-card ocs-card">
           <div class="flow-top">
             <span class="tt">答案流水</span>
             <span class="ct" id="flow-count">—</span>
@@ -593,12 +534,12 @@
             </div>
           </div>
           <div class="chips" id="chips">
-            <button class="chip on" data-f="all">全部</button>
-            <button class="chip" data-f="guard">本地守卫</button>
-            <button class="chip" data-f="engine">本地引擎</button>
-            <button class="chip" data-f="tiku">题库</button>
-            <button class="chip" data-f="model">模型</button>
-            <button class="chip" data-f="arb">言溪</button>
+            <button type="button" class="chip on" data-f="all">全部</button>
+            <button type="button" class="chip" data-f="guard">本地守卫</button>
+            <button type="button" class="chip" data-f="engine">本地引擎</button>
+            <button type="button" class="chip" data-f="tiku">题库</button>
+            <button type="button" class="chip" data-f="model">模型</button>
+            <button type="button" class="chip" data-f="arb">言溪</button>
           </div>
           <table>
             <thead><tr>
@@ -606,7 +547,11 @@
               <th style="width:120px">答案</th><th style="width:84px">来源</th>
               <th style="width:58px;text-align:right">耗时</th>
             </tr></thead>
-            <tbody id="rows"><tr><td colspan="6" class="nohit">等待数据…</td></tr></tbody>
+            <tbody id="rows">
+              <tr class="sk-row"><td colspan="6"><div class="ocs-skeleton ocs-skeleton--text"></div></td></tr>
+              <tr class="sk-row"><td colspan="6"><div class="ocs-skeleton ocs-skeleton--text"></div></td></tr>
+              <tr class="sk-row"><td colspan="6"><div class="ocs-skeleton ocs-skeleton--text"></div></td></tr>
+            </tbody>
           </table>
         </div>
 
@@ -681,14 +626,17 @@
   </main>
 
   <footer>
-    <span id="f-left">每 4 秒刷新 · 只读日志与进程状态，不写任何文件，无提交入口</span>
+    <span style="display:flex;align-items:center;gap:8px;min-width:0">
+      <span id="f-left">每 4 秒刷新 · 只读日志与进程状态，不写任何文件，无提交入口</span>
+      <span id="version-badge" hidden style="font-size:11.5px;color:var(--text-dim);white-space:nowrap"></span>
+    </span>
     <span><a href="/show">对外展示页 →</a></span>
   </footer>
 </div>
 
 <div class="modal" id="modal">
   <div class="sheet">
-    <button class="close" id="mclose">×</button>
+    <button type="button" class="close" id="mclose">×</button>
     <div class="mt" id="m-meta">—</div>
     <h3 id="m-ans">—</h3>
     <div class="qbox" id="m-q">—</div>
@@ -702,6 +650,9 @@
 
 <div class="tip" id="tip"></div>
 
+<script src="lib/ocs-theme.js"></script>
+<script src="lib/ocs-ui.js"></script>
+<script src="lib/ocs-poll.js"></script>
 <script>
 const QT = {single:'单选',multiple:'多选',judgement:'判断',completion:'填空',qa:'问答'};
 const SN = {guard:'本地守卫', engine:'本地引擎', tiku:'题库', model:'模型', arb:'言溪'};
@@ -710,26 +661,8 @@ const CLS = {guard:'g', engine:'e', tiku:'t', model:'m', arb:'y'};
 let DATA = null, filter = 'all', kw = '';
 let shown = {total:0, avg:0};
 
-/* 主题 */
-const THEME_ALIAS = {midnight:'abyss'};
-function normalizeTheme(t){ return THEME_ALIAS[t] || t; }
-function applyTheme(t){
-  t = normalizeTheme(t);
-  document.body.dataset.theme = t;
-  document.querySelectorAll('.themes button').forEach(b=>b.classList.toggle('on', b.dataset.t===t));
-  try{ localStorage.setItem('ocs-theme', t); }catch(e){}
-}
-document.querySelectorAll('.themes button').forEach(b=>{
-  b.addEventListener('click', ()=>applyTheme(b.dataset.t));
-});
-try{
-  const saved = localStorage.getItem('ocs-theme');
-  if (saved) applyTheme(saved);
-}catch(e){}
-try{
-  const q = new URLSearchParams(location.search).get('theme');
-  if (q) applyTheme(q);
-}catch(e){}
+/* 主题：共享运行时 lib/ocs-theme.js */
+OCSTheme.init();
 
 /* 数字滚动：只在首次进入时滚一次，之后直接写值——
    每 3 秒重滚一次会让读数一直在动，反而看不清 */
@@ -759,6 +692,7 @@ function rollTo(el, to, decimals, suffix){
 function renderBars(m, labels){
   const bars = document.getElementById('bars');
   const max = Math.max(1, ...m);
+  bars.classList.remove('ocs-skeleton');
   bars.innerHTML = m.map((v,i)=>{
     const h = Math.max(2, Math.round(v / max * 100));
     return '<div class="bar' + (v ? '' : ' zero') + '" style="height:' + h + '%" data-i="' + i + '" data-v="' + v + '" data-t="' + labels[i] + '"></div>';
@@ -834,7 +768,7 @@ function renderRows(){
   }
   tb.innerHTML = list.map((r, i)=>{
     const t = r.ts.slice(11);
-    return '<tr class="row" data-i="' + i + '">'
+    return '<tr class="row" tabindex="0" data-i="' + i + '">'
       + '<td class="tm">' + t + '</td>'
       + '<td><span class="qt">' + (QT[r.qtype]||r.qtype) + '</span></td>'
       + '<td class="qq" title="' + esc(r.q) + '">' + esc(r.q) + '</td>'
@@ -847,6 +781,12 @@ function renderRows(){
   }).join('');
   tb.querySelectorAll('tr.row').forEach(tr=>{
     tr.addEventListener('click', ()=>openDetail(list[+tr.dataset.i]));
+    tr.addEventListener('keydown', e=>{
+      if (e.key === 'Enter' || e.key === ' '){
+        e.preventDefault();
+        openDetail(list[+tr.dataset.i]);
+      }
+    });
   });
 }
 function esc(s){
@@ -982,6 +922,11 @@ function render(d){
   }
 
   if (a.minute && a.minute_labels) renderBars(a.minute, a.minute_labels);
+  else {
+    const bars = document.getElementById('bars');
+    bars.classList.remove('ocs-skeleton');
+    bars.innerHTML = '<div class="nohit" style="width:100%">暂无趋势数据</div>';
+  }
   // 环形要和扇区同口径：扇区只统计日志留存的作答，中心数不能拿“今日持久总数”，
   // 否则中心 13.2万、五块加起来 4.9万，看着像丢了一半
   // 今日口径：分母用今日总数，来源不可考的部分（日志已轮转）画灰块
@@ -1188,15 +1133,66 @@ function render(d){
   firstRoll = false;
 }
 
-async function tick(){
-  try{
-    const r = await fetch('/api/status', {cache:'no-store'});
-    render(await r.json());
-  }catch(e){
-    document.getElementById('clock').textContent = '断连';
-  }
+/* 通知统一走共享交互层 lib/ocs-ui.js（分级 toast：info/ok/warn/error）。
+   保留 ocsNotice / ocsNoticeHide 函数名与签名，OCSPoll 的 notice 回调签名不变。 */
+function ocsNotice(message, retry, type){
+  if (typeof OCSUi === 'undefined') return;
+  OCSUi.toast(message, type || 'info', {
+    retry: (typeof retry === 'function') ? retry : undefined
+  });
 }
-tick(); setInterval(tick, 3000);
+function ocsNoticeHide(){ if (typeof OCSUi !== 'undefined') OCSUi.hideAll(); }
+
+/* 轮询与 visibilitychange 暂停/恢复统一由 lib/ocs-poll.js 调度；接口返回格式异常等错误由 runtime 统一处理。 */
+const pollInitiallyVisible = !document.hidden;
+let pollLoadingShown = false;
+OCSPoll.start({
+  url:'/api/status',
+  fetchOptions:{cache:'no-store'},
+  interval:3000,
+  notice:{
+    loading:()=>{
+      if (pollInitiallyVisible && !pollLoadingShown){
+        pollLoadingShown = true;
+        ocsNotice('正在加载…');
+      }
+    },
+    hide:ocsNoticeHide
+  },
+  onData:(d)=>{ render(d); },
+  onError:(e,retry)=>{
+    document.getElementById('clock').textContent = '断连';
+    if (!DATA){
+      const tb = document.getElementById('rows');
+      if (tb) tb.innerHTML = '<tr><td colspan="6" class="nohit">服务未就绪 · 自动重试中</td></tr>';
+      const bars = document.getElementById('bars');
+      if (bars){ bars.classList.remove('ocs-skeleton'); bars.innerHTML = ''; }
+      const spd = document.getElementById('spd');
+      if (spd) spd.innerHTML = '<div class="spd-empty">服务未就绪 · 自动重试中</div>';
+      const kt = document.getElementById('k-total');
+      if (kt && kt.querySelector('.ocs-skeleton')) kt.textContent = '—';
+    }
+    ocsNotice('服务未就绪：' + ((e && e.message) || '无法连接本地服务') + '，将自动重试。', retry, 'error');
+  }
+});
+</script>
+<script>
+(function(){
+  var badge = document.getElementById('version-badge');
+  if (!badge || typeof window.fetch !== 'function') return;
+  window.fetch('/api/version', {cache: 'no-store'}).then(function(r){
+    if (!r.ok) throw new Error('version unavailable');
+    return r.json();
+  }).then(function(data){
+    var version = data && typeof data.version === 'string' ? data.version.trim() : '';
+    if (!version) throw new Error('version missing');
+    badge.textContent = version;
+    badge.hidden = false;
+  }).catch(function(){
+    badge.textContent = '';
+    badge.hidden = true;
+  });
+})();
 </script>
 </body>
 </html>

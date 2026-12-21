@@ -5,67 +5,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OCS · 系统概览</title>
+<link rel="stylesheet" href="lib/ocs-theme.css">
+<link rel="stylesheet" href="lib/ocs-ui.css">
 <style>
-  /* ===================================================================
-     令牌 · 三层（与控制台同一套）
-     1) 原始层 body[data-theme]  只放色值，四主题各一份
-     2) 语义层 body              --bg --surface --surface-2 --line --text --text-dim --accent --accent-soft
-     3) 层级层 body              --e0/--e1/--e2 · --r-sm/--r/--r-lg · --s1..--s6
-     =================================================================== */
-
-  /* ---------- 1. 原始层 ---------- */
-  body[data-theme="aurora"]{
-    --raw-bg:#070a10; --raw-surface:#0f1520; --raw-surface-2:#151d29;
-    --raw-line:#1e2834; --raw-line-2:#2b3746;
-    --raw-text:#edf1f7; --raw-text-dim:#8b96a8; --raw-text-faint:#7e8692;
-    --raw-accent:#3ca2dd; --raw-accent-2:#7783cf;
-    --raw-ok:#66cc90; --raw-bad:#cc6677;
-    --raw-light:rgba(60,162,221,.10); --raw-shadow-lg:0 24px 60px rgba(0,0,0,.55);
-  }
-  body[data-theme="porcelain"]{
-    --raw-bg:#f4f4ef; --raw-surface:#ffffff; --raw-surface-2:#fbfbf7;
-    --raw-line:#e3e3da; --raw-line-2:#cdcec2;
-    --raw-text:#14161a; --raw-text-dim:#5f6875; --raw-text-faint:#686e77;
-    --raw-accent:#186c91; --raw-accent-2:#6d44a7;
-    --raw-ok:#3caa6a; --raw-bad:#aa3c45;
-    --raw-light:rgba(24,108,145,.07); --raw-shadow-lg:0 20px 50px rgba(18,22,30,.14);
-    /* porcelain 的 ok 绿比主文字浅，混得越多越浅；60% 才过 4.5 */
-    --ok-ink:color-mix(in srgb,var(--ok) 60%,var(--text));
-  }
-  body[data-theme="magma"]{
-    --raw-bg:#0d0705; --raw-surface:#160d09; --raw-surface-2:#1e120c;
-    --raw-line:#2a1a12; --raw-line-2:#3b251a;
-    --raw-text:#f5efea; --raw-text-dim:#a08d82; --raw-text-faint:#8b7d76;
-    --raw-accent:#e96e3a; --raw-accent-2:#deb554;
-    --raw-ok:#66cc90; --raw-bad:#cc6677;
-    --raw-light:rgba(233,110,58,.10); --raw-shadow-lg:0 24px 60px rgba(0,0,0,.6);
-  }
-  body[data-theme="abyss"], body[data-theme="midnight"]{
-    --raw-bg:#08090d; --raw-surface:#101319; --raw-surface-2:#171b23;
-    --raw-line:#232833; --raw-line-2:#333a49;
-    --raw-text:#e9ecf2; --raw-text-dim:#8b93a3; --raw-text-faint:#828a97;
-    --raw-accent:#7b93b8; --raw-accent-2:#9aa8c4;
-    --raw-ok:#66cc90; --raw-bad:#cc6677;
-    --raw-light:rgba(123,147,184,.10); --raw-shadow-lg:0 24px 60px rgba(0,0,0,.6);
-  }
-
-  /* ---------- 2. 语义层（挂 body，否则拿不到原始色） ---------- */
-  body{
-    --bg:var(--raw-bg);
-    --surface:var(--raw-surface);
-    --surface-2:var(--raw-surface-2);
-    --line:var(--raw-line);
-    --line-strong:var(--raw-line-2);
-    --text:var(--raw-text);
-    --text-dim:var(--raw-text-dim);
-    --text-faint:var(--raw-text-faint);
-    --accent:var(--raw-accent);
-    --accent-2:var(--raw-accent-2);
-    --accent-soft:color-mix(in srgb,var(--raw-accent) 14%,transparent);
-    --ok:var(--raw-ok); --bad:var(--raw-bad);
-    --ok-ink:color-mix(in srgb,var(--ok) 72%,var(--text));
-    --bad-ink:color-mix(in srgb,var(--bad) 72%,var(--text));
-  }
+  /* 主题色值与语义层由 lib/ocs-theme.css 提供；这里只保留页面级令牌与组件规则。 */
 
   /* ---------- 3. 层级 / 尺度层 ---------- */
   body{
@@ -104,9 +47,13 @@
   .brand b{font-size:15px;font-weight:600}
   .themes{display:flex;gap:6px}
   .themes button{width:22px;height:22px;border-radius:50%;cursor:pointer;border:2px solid transparent;
-    background:transparent;padding:2px;transition:border-color var(--d-fast) var(--ease)}
-  .themes button:hover{border-color:var(--line-strong)}
-  .themes button.on{border-color:var(--text)}
+    background:transparent;padding:2px;transition:border-color var(--d-fast) var(--ease),
+    transform var(--d-fast) var(--ease),box-shadow var(--d-fast) var(--ease)}
+  .themes button:hover{border-color:var(--line-strong);transform:translateY(-1px)}
+  .themes button:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
+  .themes button:active{transform:translateY(1px)}
+  .themes button:disabled{opacity:.45;cursor:not-allowed;pointer-events:none}
+  .themes button.on{border-color:var(--text);box-shadow:0 0 0 3px var(--accent-soft)}
   .themes button i{display:block;width:100%;height:100%;border-radius:50%}
   .t-aurora i{background:linear-gradient(135deg,#3ca2dd,#7783cf)}
   .t-porcelain i{background:linear-gradient(135deg,#fff,#186c91);border:1px solid #d5d5cd}
@@ -163,8 +110,7 @@
   .pt .t{font-size:13.5px;font-weight:600}
   .pt .d{font-size:12.5px;color:var(--text-dim);line-height:1.85;margin-top:9px}
 
-  .honest{background:var(--surface);border-radius:var(--r-lg);box-shadow:var(--e1);
-    padding:var(--s3) var(--s3)}
+  .honest{padding:var(--s3) var(--s3)}
   .honest .t{font-size:12.5px;color:var(--text-dim);font-weight:600}
   .honest p{font-size:12.5px;color:var(--text-dim);line-height:1.95;margin-top:10px}
   .honest p b{color:var(--text);font-weight:500}
@@ -188,6 +134,7 @@
     display:flex;justify-content:space-between;font-size:11.5px;color:var(--text-faint)}
   footer a{color:var(--text-dim);text-decoration:none}
   footer a:hover{color:var(--accent)}
+  footer a:focus-visible{outline:2px solid var(--focus-ring);outline-offset:3px;border-radius:4px}
 
   /* ---------- 分区块进场：8px + opacity，间隔 40ms ---------- */
   html.js .reveal{opacity:0;transform:translateY(8px);
@@ -251,10 +198,10 @@
   </div>
 
   <div class="band">
-    <div class="cell reveal"><div class="n grad" id="k-total">—</div><div class="c">实测题量（日志内）</div></div>
-    <div class="cell reveal"><div class="n">0</div><div class="c">本地硬答错 · 黑盒验证</div></div>
-    <div class="cell reveal"><div class="n" id="k-todaycost">—</div><div class="c">今日模型花费（两厂商）</div></div>
-    <div class="cell reveal"><div class="n" id="k-guard">—</div><div class="c">本地守卫响应</div></div>
+    <div class="cell reveal ocs-card"><div class="n grad" id="k-total"><span class="ocs-skeleton ocs-skeleton--text" style="display:inline-block;width:72px;height:26px;margin:0;vertical-align:middle"></span></div><div class="c">实测题量（日志内）</div></div>
+    <div class="cell reveal ocs-card"><div class="n">0</div><div class="c">本地硬答错 · 黑盒验证</div></div>
+    <div class="cell reveal ocs-card"><div class="n" id="k-todaycost"><span class="ocs-skeleton ocs-skeleton--text" style="display:inline-block;width:64px;height:26px;margin:0;vertical-align:middle"></span></div><div class="c">今日模型花费（两厂商）</div></div>
+    <div class="cell reveal ocs-card"><div class="n" id="k-guard"><span class="ocs-skeleton ocs-skeleton--text" style="display:inline-block;width:64px;height:26px;margin:0;vertical-align:middle"></span></div><div class="c">本地守卫响应</div></div>
   </div>
 
   <section id="sec-flow">
@@ -294,15 +241,15 @@
       <span class="hint">错了也不会变成事故</span>
     </div>
     <div class="three">
-      <div class="pt reveal">
+      <div class="pt reveal ocs-card">
         <div class="t">只保存，不提交</div>
         <div class="d">接口只把答案交回去，提交动作完全由调用方控制。答案错了最坏情况是“填错一题”，不会自动交卷。</div>
       </div>
-      <div class="pt reveal">
+      <div class="pt reveal ocs-card">
         <div class="t">题库答案要过校验</div>
         <div class="d">题库经常把相似题的答案硬塞给本题。系统拿各源真实答案核对当前选项，对不上就判错位，转模型。</div>
       </div>
-      <div class="pt reveal">
+      <div class="pt reveal ocs-card">
         <div class="t">抽样审计</div>
         <div class="d">守卫每命中 20 次抽 1 次，拿题库原题对照，结果单独记审计日志，真错能被翻出来。</div>
       </div>
@@ -314,7 +261,7 @@
       <h2>已经验证到什么程度</h2>
       <span class="hint">按实测说话</span>
     </div>
-    <div class="honest reveal">
+    <div class="honest reveal ocs-card">
       <div class="t">先说不足</div>
       <p>
         只在一种真实在线答题页面上跑过端到端实测，其余平台是按接口格式对接的，行为差异仍是盲区。
@@ -333,7 +280,7 @@
       <span class="hint">实时数据 · 今日口径</span>
     </div>
     <div class="vgrid">
-      <div class="vcard reveal">
+      <div class="vcard reveal ocs-card">
         <div class="vh"><span class="nm">智谱 GLM</span><span class="tag" id="s-zp-tag">—</span></div>
         <div class="vrow"><span class="k">今日消费</span><span class="val" id="s-zp-cost">—</span></div>
         <div class="vrow"><span class="k">现金余额</span><span class="val" id="s-zp-bal">—</span></div>
@@ -341,7 +288,7 @@
         <div class="vmlist" id="s-zp-models"></div>
         <div class="vnote" id="s-zp-note">—</div>
       </div>
-      <div class="vcard reveal">
+      <div class="vcard reveal ocs-card">
         <div class="vh"><span class="nm">DeepSeek</span><span class="tag" id="s-ds-tag">—</span></div>
         <div class="vrow"><span class="k">今日消费</span><span class="val" id="s-ds-cost">—</span></div>
         <div class="vrow"><span class="k">账户余额</span><span class="val" id="s-ds-bal">—</span></div>
@@ -353,31 +300,20 @@
   </section>
 
   <footer>
-    <span id="f-time">本地只读监测 · 数据实时</span>
+    <span style="display:flex;align-items:center;gap:8px;min-width:0">
+      <span id="f-time">本地只读监测 · 数据实时</span>
+      <span id="version-badge" hidden style="font-size:11.5px;color:var(--text-dim);white-space:nowrap"></span>
+    </span>
     <span><a href="/">进入运行控制台 →</a></span>
   </footer>
 </div>
 
+<script src="lib/ocs-theme.js"></script>
+<script src="lib/ocs-ui.js"></script>
+<script src="lib/ocs-poll.js"></script>
 <script>
-/* ================= 主题 ================= */
-const THEME_ALIAS = {midnight:'abyss'};
-function normalizeTheme(t){ return THEME_ALIAS[t] || t; }
-function applyTheme(t){
-  t = normalizeTheme(t);
-  document.body.dataset.theme = t;
-  document.querySelectorAll('.themes button').forEach(b=>b.classList.toggle('on', b.dataset.t===t));
-  try{ localStorage.setItem('ocs-theme', t); }catch(e){}
-}
-document.querySelectorAll('.themes button').forEach(b=>b.addEventListener('click', ()=>applyTheme(b.dataset.t)));
-try{
-  /* 新 key 全站统一；旧 key 只做一次性迁移 */
-  const s = localStorage.getItem('ocs-theme') || localStorage.getItem('ocs-theme-show-v2');
-  if (s) applyTheme(s);
-}catch(e){}
-try{
-  const q = new URLSearchParams(location.search).get('theme');
-  if (q) applyTheme(q);
-}catch(e){}
+/* ================= 主题（共享运行时） ================= */
+OCSTheme.init({ storageKeys: ['ocs-theme', 'ocs-theme-show-v2'] });
 
 /* 兜底：4 秒后仍未进入视口的元素直接显示，避免空白页 */
 setTimeout(()=>document.querySelectorAll('.reveal').forEach(el=>el.classList.add('in')), 4000);
@@ -467,11 +403,34 @@ function roll(el, to, fmt){
 }
 
 /* ================= 数据 ================= */
-async function tick(){
-  try{
-    const r = await fetch('/api/status', {cache:'no-store'});
-    const d = await r.json();
-    if (d && d.now) document.getElementById('f-time').textContent = '本地只读监测 · 更新于 ' + d.now.slice(11);
+/* 通知统一走共享交互层 lib/ocs-ui.js；保留 ocsNotice / ocsNoticeHide 签名，OCSPoll 回调不变。 */
+function ocsNotice(message, retry, type){
+  if (typeof OCSUi === 'undefined') return;
+  OCSUi.toast(message, type || 'info', {
+    retry: (typeof retry === 'function') ? retry : undefined
+  });
+}
+function ocsNoticeHide(){ if (typeof OCSUi !== 'undefined') OCSUi.hideAll(); }
+
+/* 轮询与 visibilitychange 暂停/恢复统一由 lib/ocs-poll.js 调度；接口返回格式异常等错误由 runtime 统一处理。 */
+const pollInitiallyVisible = !document.hidden;
+let pollLoadingShown = false;
+let showLoaded = false;
+OCSPoll.start({
+  url:'/api/status',
+  fetchOptions:{cache:'no-store'},
+  interval:5000,
+  notice:{
+    loading:()=>{
+      if (pollInitiallyVisible && !pollLoadingShown){
+        pollLoadingShown = true;
+        ocsNotice('正在加载…');
+      }
+    },
+    hide:ocsNoticeHide
+  },
+  onData:(d)=>{
+    if (d.now) document.getElementById('f-time').textContent = '本地只读监测 · 更新于 ' + d.now.slice(11);
     if (d && d.answer){
       const a = d.answer;
       const tot = a.total_all || 0;
@@ -519,10 +478,39 @@ async function tick(){
         : '<div>官方 /user/balance 真值</div>'
           +'<div>输入 1 / 输出 4 元每百万 · 高峰翻倍</div>';
     }
+    showLoaded = true;
     rolled = true;
-  }catch(e){}
-}
-tick(); setInterval(tick, 5000);
+  },
+  onError:(e,retry)=>{
+    const ft = document.getElementById('f-time');
+    if (ft) ft.textContent = '服务未就绪 · 自动重试中';
+    if (!showLoaded){
+      ['k-total','k-todaycost','k-guard'].forEach(id=>{
+        const el = document.getElementById(id);
+        if (el && el.querySelector('.ocs-skeleton')) el.textContent = '—';
+      });
+    }
+    ocsNotice('服务未就绪：' + ((e && e.message) || '无法连接本地服务') + '，将自动重试。', retry, 'error');
+  }
+});
+</script>
+<script>
+(function(){
+  var badge = document.getElementById('version-badge');
+  if (!badge || typeof window.fetch !== 'function') return;
+  window.fetch('/api/version', {cache: 'no-store'}).then(function(r){
+    if (!r.ok) throw new Error('version unavailable');
+    return r.json();
+  }).then(function(data){
+    var version = data && typeof data.version === 'string' ? data.version.trim() : '';
+    if (!version) throw new Error('version missing');
+    badge.textContent = version;
+    badge.hidden = false;
+  }).catch(function(){
+    badge.textContent = '';
+    badge.hidden = true;
+  });
+})();
 </script>
 </body>
 </html>

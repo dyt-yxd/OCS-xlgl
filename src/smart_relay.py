@@ -11,7 +11,7 @@ import json, os, queue, random, re, socket, sqlite3, signal, threading, itertool
 import hashlib, hmac, secrets
 from urllib.parse import urlsplit
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 from answer_map import to_letters, parse_options
 from math_utils import (is_math, build_cot, extract_final, extract_letter, clean_latex,
                         parse_question, is_code, build_code_choice_cot)
@@ -136,6 +136,19 @@ def _bank_stem_norm(s):
     return answer_memory.clean_text(t)
 
 
+def _bank_opt_clean(o):
+    """题库匹配用的选项归一：先按换行取首行，再走 clean_text。
+
+    OCR 切页/切栏时会把下一行残余（如「三」「——」）粘到选项末尾；
+    这类尾部残余不属于选项本身，银行尺子与调用方两边都截到首行后
+    仍能按同一指纹命中，且不会放宽对正常选项的匹配。
+    """
+    s = str(o or "").replace("\r\n", "\n").replace("\r", "\n")
+    if "\n" in s:
+        s = s.split("\n", 1)[0]
+    return answer_memory.clean_text(s)
+
+
 def _bank_ruler_key(stem, clean_opts):
     """题干+选项集合 → 16 位指纹。用指纹而不是明文，是为了把 1968 条尺子压成
     一个 ~100KB 的 json 塞进通用包（明文题库要 1.5MB，体积上不值得）。"""
@@ -148,7 +161,7 @@ def _bank_ruler_check(stem, opts):
     if not m or answer_memory is None:
         return None
     try:
-        co = [answer_memory.clean_text(o) for o in opts]
+        co = [_bank_opt_clean(o) for o in opts]
     except Exception:
         return None
     return m.get(_bank_ruler_key(stem, co))
@@ -167,7 +180,7 @@ def _bank_exact_answer(stem, options):
     if not hit:
         return None
     try:
-        co = [answer_memory.clean_text(o) for o in options]
+        co = [_bank_opt_clean(o) for o in options]
     except Exception:
         return None
     letters = []
@@ -210,7 +223,7 @@ def _bank_refuse_long(stem, opts):
     key = None
     try:
         if stem and opts and answer_memory is not None:
-            key = _bank_ruler_key(stem, [answer_memory.clean_text(o) for o in opts])
+            key = _bank_ruler_key(stem, [_bank_opt_clean(o) for o in opts])
     except Exception:
         key = None
     inbank = bool(key and key in _BANK_RULER["map"])
@@ -302,7 +315,7 @@ def _allow_bank_override(mem_verify, src_count, conflict=False):
 def _bank_answer_set(stem, opts):
     """该题各来源给出的答案集（去重后的内容串）。>1 个即"同键多源答案不一致"。"""
     try:
-        key = _bank_ruler_key(stem, [answer_memory.clean_text(o) for o in opts])
+        key = _bank_ruler_key(stem, [_bank_opt_clean(o) for o in opts])
     except Exception:
         return []
     s = set()
@@ -360,9 +373,9 @@ def _bank_src2_map():
                     continue
                 _pg, stem = passage_lookup._split_passage(q)
                 stem = stem or q
-                co = [answer_memory.clean_text(o) for o in opts]
+                co = [_bank_opt_clean(o) for o in opts]
                 key = _bank_ruler_key(stem, co)
-                val = "|".join(sorted(answer_memory.clean_text(a) for a in answers))
+                val = "|".join(sorted(_bank_opt_clean(a) for a in answers))
                 ansmap.setdefault(key, set()).add(val)
                 if _BANK_RULER["map"].get(key) == val:
                     m.add(key)
@@ -376,7 +389,7 @@ def _bank_src2_map():
 def _bank_src_count(stem, opts):
     """该题的题库来源数：1=只有本地尺子；2=尺子与 tiku.db 答案一致（多源）。"""
     try:
-        key = _bank_ruler_key(stem, [answer_memory.clean_text(o) for o in opts])
+        key = _bank_ruler_key(stem, [_bank_opt_clean(o) for o in opts])
     except Exception:
         return 1
     return 2 if key in _bank_src2_map() else 1
@@ -438,7 +451,7 @@ def _write_admit(source, stem, opts, answer):
     if answer_memory is None or not opts:
         return "write"
     try:
-        co = [answer_memory.clean_text(o) for o in opts]
+        co = [_bank_opt_clean(o) for o in opts]
         key = _bank_ruler_key(stem, co)
         cand = _answer_content(answer, opts)
         if not _BANK_RULER["map"]:
@@ -453,7 +466,7 @@ def _write_admit(source, stem, opts, answer):
                   % (key[:12], source, cand,
                      "题干在尺子里但选项集不同" if n else "尺子查不到该题"))
             return "draft"
-        if not cand or answer_memory.clean_text(cand) != answer_memory.clean_text(want):
+        if not cand or _bank_opt_clean(cand) != _bank_opt_clean(want):
             print("[写入] 拒写：与尺子答案不一致 key=%s 待写=%r 尺子=%r" % (key[:12], cand, want))
             return "reject"
         return "write"
@@ -510,7 +523,7 @@ def _bank_map_from_items(items):
     for it in items:
         try:
             st = it.get("stem")
-            co = [answer_memory.clean_text(o) for o in (it.get("opts") or [])]
+            co = [_bank_opt_clean(o) for o in (it.get("opts") or [])]
             an = str(it.get("answer") or "").strip().upper()
             idx = sorted({ord(c) - 65 for c in an if "A" <= c <= "Z"})
             if not st or not co or not idx or any(i >= len(co) for i in idx):
@@ -613,11 +626,11 @@ def _bank_ruler_load():
                     # 题库里 opts 有两种形态：英语是 list，其余是 {"A": "...", ...} 的 dict
                     if isinstance(op, dict):
                         lk = sorted(str(k).strip().upper() for k in op.keys())
-                        byk = {str(k).strip().upper(): answer_memory.clean_text(op[k]) for k in op.keys()}
+                        byk = {str(k).strip().upper(): _bank_opt_clean(op[k]) for k in op.keys()}
                         co = [byk[k] for k in lk if k in byk]
                         idx = [lk.index(c) for c in an if c in lk]
                     elif isinstance(op, list):
-                        co = [answer_memory.clean_text(o) for o in op]
+                        co = [_bank_opt_clean(o) for o in op]
                         idx = sorted({ord(c) - 65 for c in an if "A" <= c <= "Z"})
                         if any(i >= len(op) for i in idx):
                             continue
@@ -1455,7 +1468,14 @@ def _final_flush():
 # 重试不会恢复，快速失败让另一个模型兜底，避免无意义等待拖慢单题
 RETRYABLE_RATE_CODES = {"1302", "1305"}
 
-def call_zhipu(model, content, timeout=90, retries=3):
+# 模型单次等待预算：默认 25 秒、1 次（不重试），避免 90s×3 把单题拖到分钟级。
+# 双模型并发 + 早返回已让快模型先贡献答案；可用环境变量按网络情况回调。
+MODEL_HTTP_TIMEOUT = float(os.environ.get("OCS_MODEL_TIMEOUT", "25") or 25)
+MODEL_HTTP_RETRIES = max(1, int(os.environ.get("OCS_MODEL_RETRIES", "1") or 1))
+
+def call_zhipu(model, content, timeout=None, retries=None):
+    timeout = MODEL_HTTP_TIMEOUT if timeout is None else timeout
+    retries = MODEL_HTTP_RETRIES if retries is None else retries
     # 本地模式：没有 Key 时直接放弃，让调用方按原有降级逻辑继续往下走，
     # 不发起注定 401 的请求，也不让后台线程因为空凭证报错。
     if not ZHIPU_KEY:
@@ -2174,6 +2194,12 @@ def _festival_fix(ans, content):
     except Exception:
         return ans
 
+# 双模型并发：先返回的模型若已有有效答案，第二个模型最多再等 grace 秒。
+# 历史日志里两模型同时给出一致答案时，慢的那个把 p50/p95 拖到 11s/46s；
+# 早返回不改变“单模型兜底/双模型一致”的判定口径，只是不再让慢尾白等。
+PAIR_SECOND_GRACE = float(os.environ.get("OCS_PAIR_SECOND_GRACE", "2.5") or 2.5)
+
+
 def _pair_call(prompt):
     """并发调用两个模型，返回各自原始输出（失败为 None）。
     子线程不会继承 threading.local 的单题预算，这里把父线程剩余时间带进去，
@@ -2187,20 +2213,47 @@ def _pair_call(prompt):
         # 配置禁用/缺凭证/异常时返回 None，与原 call_zhipu 失败语义一致
         return _provider_answer(provider_name, prompt)
 
-    with ThreadPoolExecutor(max_workers=2) as ex:
-        fx = ex.submit(_call, "zhipu_flashx")
-        fl = ex.submit(_call, "zhipu_flash")
+    def _grab(name, f):
         try:
-            raw_x = fx.result()
+            return f.result()
         except Exception as e:
-            print("[FlashX] 失败:", e)
-            raw_x = None
-        try:
-            raw_f = fl.result()
-        except Exception as e:
-            print("[Flash] 失败:", e)
-            raw_f = None
-    return raw_x, raw_f
+            print("[%s] 失败:" % name, e)
+            return None
+
+    ex = ThreadPoolExecutor(max_workers=2)
+    fx = ex.submit(_call, "zhipu_flashx")
+    fl = ex.submit(_call, "zhipu_flash")
+    pending = {fx, fl}
+    raw = {"x": None, "f": None}
+    try:
+        # 先等最快的一个；整体不超过单题预算
+        first_wait = max(0.0, left) if left is not None else None
+        done, pending = wait(pending, timeout=first_wait, return_when=FIRST_COMPLETED)
+        for f in done:
+            key = "x" if f is fx else "f"
+            raw[key] = _grab("FlashX" if key == "x" else "Flash", f)
+        if pending:
+            first_ok = any(v is not None and str(v).strip() for v in raw.values())
+            # 快模型已有答案 → 慢模型只再等 grace；快模型失败 → 继续等另一个到预算上限
+            if first_ok:
+                rem = budget_left()
+                grace = PAIR_SECOND_GRACE if rem is None else min(PAIR_SECOND_GRACE, max(0.0, rem))
+            else:
+                rem = budget_left()
+                grace = max(0.0, rem) if rem is not None else None
+            if grace is None:
+                done2, pending = wait(pending)
+            elif grace > 0:
+                done2, pending = wait(pending, timeout=grace, return_when=FIRST_COMPLETED)
+            else:
+                done2 = set()
+            for f in done2:
+                key = "x" if f is fx else "f"
+                raw[key] = _grab("FlashX" if key == "x" else "Flash", f)
+    finally:
+        # 不等待落单的慢模型线程，避免它继续拖住请求返回；线程自身受 timeout 约束
+        ex.shutdown(wait=False, cancel_futures=True)
+    return raw["x"], raw["f"]
 
 def _majority(votes):
     """归一化答案列表多数投票，返回 (最高键, 次数)；空票返回 (None, 0)，平票返回 (None, 次数)。"""
@@ -4150,7 +4203,7 @@ class Handler(BaseHTTPRequestHandler):
                         _aset = _bank_answer_set(_mem_stem, _mem_opts)
                         _conflict = len(_aset) > 1
                         _key = _bank_ruler_key(
-                            _mem_stem, [answer_memory.clean_text(o) for o in _mem_opts]
+                            _mem_stem, [_bank_opt_clean(o) for o in _mem_opts]
                         ) if (answer_memory and _mem_opts) else None
                         if _conflict:
                             # 第一道闸：同键多源答案不一致 → 弃权，谁也别盖谁

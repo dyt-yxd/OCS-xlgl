@@ -75,6 +75,8 @@
 
 管路的混合模式也按主题走，写在 `THEME_3D[t].pipe` 里（`tubeBlend` / `flowBlend` 及各自 opacity、点大小）：**浅底（porcelain）用 `NormalBlending`，暗底用 `AdditiveBlending`**——加性混合只能提亮，深色管身在浅底上会被推成白色。材质构造处禁止再写死 `blending` / `opacity` / `size`，切主题时由 `applyTheme3D` 同步这些渲染状态（材质不重建）。
 
+地面光池 / 基座环带 / 刻度短线同理，统一写在 `THEME_3D[t].groundGlow`：`colorKey` 只认 `accent`/`accent2`/`ok` 单源取色，`blend` 与 `wideOp`/`bandOp`/`baseOp`/`ringOp`/`tickOp`/`pedestalOp`/`pedestalPulse` 按主题分参（浅底 porcelain 用 `NormalBlending` 且强度压一档，暗色三主题用 `AdditiveBlending`）。强调材质构造时先解析初始主题（`?theme=` → `localStorage` → `aurora`）并按当前主题取色，同时登记到 `ACCENT_MATS`，首帧即正确，不再留 `0x5ee7f2` 一类历史字面量。
+
 ### 2.3 状态色规矩
 
 - 状态点必须"色点 + 文字"成对出现（`运行` / `停止`），色盲用户也能读。
@@ -264,4 +266,4 @@
 ~~已知待收敛项：字号仍存在 18 档散值（目标 7 档），另行处理；porcelain 的 `d5`（`#3caa76`）对白卡只有 2.94:1…~~
 **已解决（2026-12-11 排版收口）**：字号已收成上述 9 档；porcelain `--raw-d5` 由 `#3caa76` 改为 **`#339977`**（对白卡 3.52:1、对页底 `#f4f4ef` 3.19:1，均过 WCAG 1.4.11 的 3:1，色相保持青绿）；圆角 2/3/5px 归入 4px、99px 只留 chip 与导航激活；动效缓动收成一条 `--ease`、时长三档。统计卡装饰性小图经全站 grep（`sparkline`/`mini-bar`）确认为 0，该项无需改动。
 
-发光材质（AdditiveBlending）共 24 处：暗色主题表 6 处（aurora / magma / abyss 各 tube + flow 的 blend 参数）+ 非管路 18 处（halo / haloHot、三精灵、lens、shell / inner / coreHot2、地面环、groundPool 光池 / band / ring / tick、点火 beam / beamCore、selRing）。管路构造一律取 p.pipe.*Blend，无字面量。统计日期 2026-12-15；21 处为 2026-12-10 历史口径，见历史报告同名记录第 698 行。
+发光材质（AdditiveBlending）共 21 处（统计日期 2026-12-21）：暗色主题表 9 处（aurora / magma / abyss 各 groundGlow.blend + tube + flow 的 blend 参数）+ 非管路 12 处（halo / haloHot、三精灵、lens、shell / inner / coreHot2、点火 beam / beamCore、selRing）。地面光池 / band / 基座环 / tick 不再写字面量，管路构造一律取 `p.pipe.*Blend`，地面光一律取 `p.groundGlow.blend`。2026-12-10 历史口径为 21 处，12-15 含地面光字面量时为 24 处，本轮收口后回到 21 处。

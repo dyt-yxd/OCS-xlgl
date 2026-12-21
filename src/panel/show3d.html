@@ -5,57 +5,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OCS · 系统沙盘</title>
+<link rel="stylesheet" href="lib/ocs-theme.css">
+<link rel="stylesheet" href="lib/ocs-ui.css">
 <style>
-  /* ===== 令牌 · 三层（与 console / show / wrongbook 同一套） ===== */
-
-  /* 1. 原始层：四主题只在这里换色 */
-  body[data-theme="aurora"]{
-    --raw-bg:#070a10; --raw-surface:#0f1520; --raw-surface-2:#151d29;
-    --raw-line:rgba(60,162,221,.16); --raw-line-2:rgba(60,162,221,.34);
-    --raw-text:#edf1f7; --raw-text-dim:#8b96a8; --raw-text-faint:#7e8692;
-    --raw-accent:#3ca2dd; --raw-accent-2:#7783cf;
-    --raw-ok:#66cc90; --raw-bad:#cc6677;
-    --raw-shadow-lg:0 24px 60px rgba(0,0,0,.55);
-  }
-  body[data-theme="porcelain"]{
-    --raw-bg:#f4f4ef; --raw-surface:#ffffff; --raw-surface-2:#fbfbf7;
-    --raw-line:rgba(20,40,50,.10); --raw-line-2:rgba(20,40,50,.22);
-    --raw-text:#14161a; --raw-text-dim:#5f6875; --raw-text-faint:#686e77;
-    --raw-accent:#186c91; --raw-accent-2:#6d44a7;
-    --raw-ok:#3caa6a; --raw-bad:#aa3c45;
-    --raw-shadow-lg:0 20px 50px rgba(18,22,30,.14);
-    /* porcelain 的 ok 绿比主文字浅，混得越多越浅；60% 才过 4.5 */
-    --ok-ink:color-mix(in srgb,var(--ok) 60%,var(--text));
-  }
-  body[data-theme="magma"]{
-    --raw-bg:#0d0705; --raw-surface:#160d09; --raw-surface-2:#1e120c;
-    --raw-line:rgba(233,110,58,.16); --raw-line-2:rgba(233,110,58,.34);
-    --raw-text:#f5efea; --raw-text-dim:#a08d82; --raw-text-faint:#8b7d76;
-    --raw-accent:#e96e3a; --raw-accent-2:#deb554;
-    --raw-ok:#66cc90; --raw-bad:#cc6677;
-    --raw-shadow-lg:0 24px 60px rgba(0,0,0,.6);
-  }
-  body[data-theme="abyss"], body[data-theme="midnight"]{
-    --raw-bg:#08090d; --raw-surface:#101319; --raw-surface-2:#171b23;
-    --raw-line:rgba(123,147,184,.16); --raw-line-2:rgba(123,147,184,.34);
-    --raw-text:#e9ecf2; --raw-text-dim:#8b93a3; --raw-text-faint:#828a97;
-    --raw-accent:#7b93b8; --raw-accent-2:#9aa8c4;
-    --raw-ok:#66cc90; --raw-bad:#cc6677;
-    --raw-light:rgba(123,147,184,.10);
-    --raw-shadow-lg:0 24px 60px rgba(0,0,0,.6);
-  }
-
-  /* 2. 语义层 */
-  body{
-    --bg:var(--raw-bg); --surface:var(--raw-surface); --surface-2:var(--raw-surface-2);
-    --line:var(--raw-line); --line-strong:var(--raw-line-2);
-    --text:var(--raw-text); --text-dim:var(--raw-text-dim); --text-faint:var(--raw-text-faint);
-    --accent:var(--raw-accent); --accent-2:var(--raw-accent-2);
-    --accent-soft:color-mix(in srgb,var(--raw-accent) 14%,transparent);
-    --ok:var(--raw-ok); --bad:var(--raw-bad);
-    --ok-ink:color-mix(in srgb,var(--ok) 72%,var(--text));
-    --bad-ink:color-mix(in srgb,var(--bad) 72%,var(--text));
-  }
+  /* 主题色值与语义层由 lib/ocs-theme.css 提供；body[data-scene="3d"] 让共享文件为 3D
+     细线套用半透明描边，其他页面仍用基准线色。这里只保留页面级令牌与组件规则。 */
 
   /* 3. 层级 / 尺度层 + 旧变量别名（原有规则不断色） */
   body{
@@ -115,9 +69,13 @@
   .themes{display:flex;gap:6px;align-items:center}
   .themes button{width:18px;height:18px;padding:2px;border-radius:50%;cursor:pointer;
     border:2px solid transparent;background:transparent;
-    transition:border-color var(--d-fast) var(--ease)}
-  .themes button:hover{border-color:var(--line-strong)}
-  .themes button.on{border-color:var(--text)}
+    transition:border-color var(--d-fast) var(--ease),transform var(--d-fast) var(--ease),
+    box-shadow var(--d-fast) var(--ease)}
+  .themes button:hover{border-color:var(--line-strong);transform:translateY(-1px)}
+  .themes button:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
+  .themes button:active{transform:translateY(1px)}
+  .themes button:disabled{opacity:.45;cursor:not-allowed;pointer-events:none}
+  .themes button.on{border-color:var(--text);box-shadow:0 0 0 3px var(--accent-soft)}
   .themes button i{display:block;width:100%;height:100%;border-radius:50%}
   .t-aurora i{background:linear-gradient(135deg,#3ca2dd,#7783cf)}
   .t-porcelain i{background:linear-gradient(135deg,#fff,#186c91);border:1px solid #d5d5cd}
@@ -136,6 +94,8 @@
     transition:background var(--d-fast) var(--ease),border-color var(--d-fast) var(--ease);
   }
   .item:hover{background:var(--line);border-color:var(--line)}
+  .item:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
+  .item:active{transform:translateY(1px)}
   .item.on{background:var(--line);border-color:var(--line-strong)}
   .item.on .nm{color:var(--accent)}
   .item .ix{width:18px;height:18px;border-radius:4px;flex:none;display:grid;place-items:center;
@@ -144,7 +104,7 @@
   .item .sub{font-size:10.5px;color:var(--dim2);margin-left:auto;font-variant-numeric:tabular-nums}
 
   /* 舞台 */
-  main{position:relative;overflow:hidden;background:var(--bg)}
+  main{position:relative;overflow:hidden;background:var(--bg);grid-column:2}
   canvas{display:block;width:100%;height:100%}
   .hintbox{
     position:absolute;left:18px;bottom:18px;font-size:10.5px;color:var(--dim2);
@@ -191,13 +151,12 @@
     background:var(--surface);
   }
   .btn{
-    font-family:inherit;font-size:11.5px;color:var(--dim);cursor:pointer;
-    background:var(--surface-2);border:1px solid var(--line);
-    border-radius:var(--r-sm);padding:8px 15px;
-    transition:background var(--d-fast) var(--ease),color var(--d-fast) var(--ease),border-color var(--d-fast) var(--ease);
+    padding:8px 15px;font-size:11.5px;
   }
-  .btn:hover{color:var(--txt);border-color:var(--line-strong);background:var(--line)}
-  .btn.on{color:#03121a;border-color:transparent;font-weight:600;background:var(--accent)}
+  .btn:hover{filter:none}
+  .btn.on{color:#03121a;border-color:transparent;font-weight:600;
+    background:linear-gradient(135deg,var(--accent),var(--accent-2))}
+  .btn.on:hover{filter:brightness(1.04)}
   /* 新 accent 配深字只有 3.25:1，porcelain 下这三处实心 accent 块换白字（5.85:1） */
   body[data-theme="porcelain"] .logo,body[data-theme="porcelain"] .item .ix,body[data-theme="porcelain"] .btn.on{color:#fff}
   .btn.danger{color:var(--bad-ink);border-color:color-mix(in srgb,var(--bad) 34%,transparent)}
@@ -205,6 +164,7 @@
   .sep{width:1px;height:22px;background:var(--line);margin:0 6px}
   footer a{font-size:11.5px;color:var(--dim2);text-decoration:none;margin-left:8px}
   footer a:hover{color:var(--accent)}
+  footer a:focus-visible{outline:2px solid var(--focus-ring);outline-offset:3px;border-radius:4px}
 
   /* 载入 */
   .boot{
@@ -212,7 +172,7 @@
     transition:opacity var(--d-slow) var(--ease);
   }
   .boot.in{opacity:0;pointer-events:none}
-  .boot .box{text-align:center}
+  .boot .box{text-align:center;padding:26px 34px;min-width:300px}
   .boot .ring{
     width:44px;height:44px;border-radius:50%;margin:0 auto 16px;
     border:2px solid var(--accent-soft);border-top-color:var(--accent);
@@ -221,6 +181,7 @@
   @keyframes spin{to{transform:rotate(360deg)}}
   .boot p{font-size:11.5px;color:var(--dim2)}
   .boot .err{margin-top:14px;font-size:11.5px;color:var(--bad-ink);line-height:1.7;max-width:320px}
+  .boot .err .ocs-btn{margin-top:10px}
 
   @media (max-width:1100px){
     #app{grid-template-columns:0 1fr 0}
@@ -238,7 +199,7 @@
   }
 </style>
 </head>
-<body>
+<body data-scene="3d" data-theme="aurora">
 
 <div id="app">
   <header>
@@ -293,17 +254,18 @@
   </aside>
 
   <footer>
-    <button class="btn" id="b-rot">自动旋转</button>
-    <button class="btn" id="b-exp">拆解结构</button>
-    <button class="btn danger" id="b-fire">点火</button>
+    <button type="button" class="btn ocs-btn" id="b-rot">自动旋转</button>
+    <button type="button" class="btn ocs-btn" id="b-exp">拆解结构</button>
+    <button type="button" class="btn ocs-btn danger" id="b-fire">点火</button>
     <span class="sep"></span>
-    <button class="btn" id="b-reset">视角复位</button>
+    <button type="button" class="btn ocs-btn" id="b-reset">视角复位</button>
+    <span id="version-badge" hidden style="font-size:11.5px;color:var(--text-dim);white-space:nowrap"></span>
     <a href="/show">简洁版 →</a>
   </footer>
 </div>
 
 <div class="boot" id="boot">
-  <div class="box">
+  <div class="box ocs-card">
     <div class="ring"></div>
     <p>正在构建立体场景</p>
     <div class="err" id="boot-err"></div>
@@ -317,11 +279,14 @@
 <script src="/lib/postprocessing/RenderPass.js"></script>
 <script src="/lib/postprocessing/ShaderPass.js"></script>
 <script src="/lib/postprocessing/UnrealBloomPass.js"></script>
+<script src="lib/ocs-theme.js"></script>
+<script src="lib/ocs-ui.js"></script>
+<script src="lib/ocs-poll.js"></script>
 <script>
 /* 调试期：脚本任何一步抛错都直接显示出来，不然只看到 boot 遮罩不动 */
 window.onerror = function(msg, src, line, col){
   const b = document.getElementById('boot-err');
-  if (b) b.textContent = 'ERR: ' + msg + '  [行 ' + line + ']';
+  if (b && !b.querySelector('button')) b.textContent = 'ERR: ' + msg + '  [行 ' + line + ']';
   return false;
 };
 
@@ -337,6 +302,11 @@ const THEME_3D = {
   aurora:    {bg:0x070a10, accent:0x3ca2dd, accent2:0x7783cf, ok:0x66cc90, ground:0x3a7ba8, grid:0x1a3550,
               fog:0x070a10, fogD:0.020, gridOp:0.58,
               bloom:{strength:0.62, radius:0.55, threshold:0.82},
+              /* 地面光池/基座环带/刻度同样进主题表：混合模式与强度按主题分参，
+                 颜色只认 colorKey，和管路同一套 accent/accent2/ok 单源取色。 */
+              groundGlow:{blend:THREE.AdditiveBlending, colorKey:'accent',
+                          wideOp:.10, bandOp:.14, baseOp:[.07,.045], ringOp:[.32,.18], tickOp:.34,
+                          pedestalOp:.26, pedestalPulse:.16},
               /* 管路混合模式进主题表：暗底用加性发光，材质构造处不许再写死 blending/opacity */
               pipe:{tubeBlend:THREE.AdditiveBlending, tubeOp:.42,
                     flowBlend:THREE.AdditiveBlending, flowOp:.95, flowSize:.2}},
@@ -350,6 +320,11 @@ const THEME_3D = {
   porcelain: {bg:0xecece6, accent:0x186c91, accent2:0x6d44a7, ok:0x3caa6a, ground:0x7d95a8, grid:0xc9cbc2,
               fog:0xe6e6df, fogD:0.008, gridOp:0.30,
               bloom:{strength:0.35, radius:0.40, threshold:1.35},
+              /* 浅底地面光也改 NormalBlending：加性混合只会把浅底推白，深色 accent 叠上去发灰。
+                 强度比暗色主题压低一档，避免地面环带抢过主体。 */
+              groundGlow:{blend:THREE.NormalBlending, colorKey:'accent',
+                          wideOp:.05, bandOp:.07, baseOp:[.06,.035], ringOp:[.30,.16], tickOp:.24,
+                          pedestalOp:.16, pedestalPulse:.08},
               /* 浅底用 NormalBlending：加性混合只能提亮，深色 accent 叠在浅底上会被推白。
                  取值经像素实测定稿：tubeOp .60（.50 时紫色段 S 仍差一点到 .20）；
                  flowOp .85 / flowSize .20（初始建议 .75/.16，点太小在浅底上全是半覆盖
@@ -359,17 +334,45 @@ const THEME_3D = {
   magma:     {bg:0x0d0705, accent:0xe96e3a, accent2:0xdeb554, ok:0x66cc90, ground:0x8a5230, grid:0x3b251a,
               fog:0x0d0705, fogD:0.020, gridOp:0.58,
               bloom:{strength:0.62, radius:0.55, threshold:0.82},
+              groundGlow:{blend:THREE.AdditiveBlending, colorKey:'accent',
+                          wideOp:.10, bandOp:.14, baseOp:[.07,.045], ringOp:[.32,.18], tickOp:.34,
+                          pedestalOp:.26, pedestalPulse:.16},
               pipe:{tubeBlend:THREE.AdditiveBlending, tubeOp:.42,
                     flowBlend:THREE.AdditiveBlending, flowOp:.95, flowSize:.2}},
   abyss:     {bg:0x08090d, accent:0x7b93b8, accent2:0x9aa8c4, ok:0x66cc90, ground:0x2a3040, grid:0x232833,
               fog:0x08090d, fogD:0.020, gridOp:0.58,
               bloom:{strength:0.62, radius:0.55, threshold:0.82},
+              groundGlow:{blend:THREE.AdditiveBlending, colorKey:'accent',
+                          wideOp:.10, bandOp:.14, baseOp:[.07,.045], ringOp:[.32,.18], tickOp:.34,
+                          pedestalOp:.26, pedestalPulse:.16},
               pipe:{tubeBlend:THREE.AdditiveBlending, tubeOp:.42,
                     flowBlend:THREE.AdditiveBlending, flowOp:.95, flowSize:.2}}
 };
-const THEME_ALIAS = {midnight:'abyss'};
-function normalizeTheme(t){ return THEME_ALIAS[t] || t; }
+const normalizeTheme = OCSTheme.normalize;
 let curTheme = 'aurora';
+/* 材质构造前先解析初始主题（URL ?theme= → localStorage → aurora），
+   这样所有强调色/地面光在第一次建材质时就取对值，不靠首帧后 applyTheme3D 补涂。
+   OCSTheme.init 随后仍会同步按钮状态，并回调 applyTheme3D 做一次幂等校准。 */
+(function resolveInitialTheme(){
+  let picked = null;
+  try{ picked = new URLSearchParams(location.search).get('theme'); }catch(e){}
+  if (!picked){ try{ picked = localStorage.getItem('ocs-theme'); }catch(e){} }
+  picked = normalizeTheme(picked || 'aurora');
+  if (THEME_3D[picked]) curTheme = picked;
+  if (document.body) document.body.dataset.theme = curTheme;
+})();
+/* 强调材质登记表：每项 {mat,key}，key 只允许 accent/accent2/ok。
+   构造时按 THEME_3D[curTheme][key] 上色，切主题时由 applyTheme3D 逐项重涂。 */
+const ACCENT_MATS = [];
+const GROUND_LIGHTS = [];
+function accentMat(key, mat){
+  ACCENT_MATS.push({mat, key});
+  return mat;
+}
+function groundLight(mat, key, op){
+  GROUND_LIGHTS.push({mat, key, op});
+  return mat;
+}
 
 function applyTheme3D(t, silent){
   t = normalizeTheme(t);
@@ -385,15 +388,10 @@ function applyTheme3D(t, silent){
       scene.fog.density = p.fogD;
     }
   }
-  /* 只改「强调」这一族：外环光、发光件、管线、镜头、选中环、地面网格 */
+  /* 只改「强调」这一族：外环光、发光件、管线、镜头、选中环、地面网格。
+     ACCENT_MATS 是唯一登记表，材质构造与切主题都读同一份 key→主题色。 */
   const paint = (mat, hex) => { if (mat && mat.color) mat.color.setHex(hex); };
-  if (typeof M !== 'undefined' && M){
-    paint(M.glow, p.accent); paint(M.glowHot, p.accent2); paint(M.glowPu, p.accent2);
-    paint(M.halo, p.accent); paint(M.haloHot, p.accent2);
-    paint(M.edge, p.accent); paint(M.edgePu, p.accent2);
-  }
-  if (typeof selRing !== 'undefined' && selRing) paint(selRing.material, p.accent);
-  if (typeof lensMat !== 'undefined' && lensMat) paint(lensMat, p.accent);
+  ACCENT_MATS.forEach(e=>paint(e.mat, p[e.key]));
   if (typeof grid !== 'undefined' && grid && grid.material){
     grid.material.color.setHex(p.ground);
     grid.material.opacity = p.gridOp;
@@ -401,8 +399,23 @@ function applyTheme3D(t, silent){
       grid.material.colors[0].setHex(p.grid);
     }
   }
+  /* 地面光池 / 基座环带 / 刻度：颜色走 colorKey，混合模式与透明度走 groundGlow。 */
+  const gg = p.groundGlow;
+  const gkey = gg.colorKey || 'accent';
+  if (typeof GROUND_LIGHTS !== 'undefined' && GROUND_LIGHTS.length){
+    GROUND_LIGHTS.forEach(e=>{
+      const m = e.mat;
+      if (!m) return;
+      paint(m, p[e.key || gkey]);
+      m.blending = gg.blend;
+      m.opacity = typeof e.op === 'function' ? e.op(gg) : e.op;
+    });
+  }
   if (typeof GROUND_GLOW !== 'undefined' && GROUND_GLOW.length){
-    GROUND_GLOW.forEach(r=>paint(r.material, p.ground));
+    GROUND_GLOW.forEach(r=>{
+      paint(r.material, p[gkey]);
+      r.material.blending = gg.blend;
+    });
   }
   /* 强调色族群：管路与流动点都按自己的 colorKey 取 accent / accent2 / ok。
      管身和流动点同源同色，禁止一处涂色一处留字面量。
@@ -443,10 +456,48 @@ function applyTheme3D(t, silent){
 const stage = document.getElementById('stage');
 const canvas = document.getElementById('cv');
 let renderer, scene, camera;
+let life = 'init';
+let selected = null;
+let STATS = null;
+const ORDER = ['entry','core','guard','tiku','model','save'];
+const pollInitiallyVisible = !document.hidden;
+let pollLoadingShown = false;
+/* 主题色块等历史按钮的 HTML 受既有正则守卫锁定，这里在运行时补显式 type。 */
+document.querySelectorAll('button:not([type])').forEach(btn=>{ btn.type = 'button'; });
+/* 接口返回格式异常等错误由 lib/ocs-poll.js runtime 统一处理；本页仅保留 3D 循环联动。
+   在 3D 初始化之前启动轮询：WebGL 不可用时仍保持 /api/status 拉取链路。 */
+OCSPoll.start({
+  url:'/api/status',
+  fetchOptions:{cache:'no-store'},
+  interval:3000,
+  notice:{
+    loading:()=>{
+      if (pollInitiallyVisible && !pollLoadingShown){
+        pollLoadingShown = true;
+        ocsNotice('正在加载…');
+      }
+    },
+    hide:ocsNoticeHide
+  },
+  onData:(d)=>applySync(d),
+  onError:(e,retry)=>{
+    const be = document.getElementById('boot-err');
+    if (be && !be.querySelector('button')) be.textContent = '';
+    ocsNotice('服务未就绪：' + ((e && e.message) || '无法连接本地服务') + '，将自动重试。', retry, 'error');
+  }
+});
 try{
   renderer = new THREE.WebGLRenderer({canvas, antialias:true, alpha:false, powerPreference:'high-performance'});
 }catch(e){
-  document.getElementById('boot-err').textContent = '当前浏览器未启用 WebGL，无法显示 3D 场景。可点右上角进入简洁版。';
+  const bootErr = document.getElementById('boot-err');
+  bootErr.textContent = '当前浏览器未启用 WebGL，无法显示 3D 场景。可点右上角进入简洁版。';
+  const retry = document.createElement('button');
+  retry.type = 'button';
+  retry.className = 'ocs-btn primary';
+  retry.textContent = '重试';
+  retry.setAttribute('aria-label', '重试加载 3D 场景');
+  retry.addEventListener('click', ()=>location.reload());
+  bootErr.appendChild(retry);
   throw e;
 }
 renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
@@ -513,9 +564,9 @@ try{
 /* bloom=1 强制开，bloom=0 强制关；不写参数时，真机自动开、软件渲染自动关 */
 const wantBloom = QS.get('bloom') === '0' ? false
                 : (QS.get('bloom') === '1' ? true : !isSoftware);
-/* 装配 Bloom：第一帧就用当前主题的参数。主题解析顺序与 initTheme 一致
-   （?theme= → localStorage → aurora），否则第一帧会先按一个写死值渲染、再被 initTheme 改回来
-   （porcelain 上表现为闪一下过曝）。initTheme 里那次赋值仍保留——切主题时它是唯一入口。 */
+/* 装配 Bloom：第一帧就用当前主题的参数。主题解析顺序与 OCSTheme.init 一致
+   （?theme= → localStorage → aurora），否则第一帧会先按一个写死值渲染、再被 OCSTheme.init 改回来
+   （porcelain 上表现为闪一下过曝）。OCSTheme.init 里那次赋值仍保留——切主题时它是唯一入口。 */
 function setupBloom(){
   let bt = normalizeTheme(QS.get('theme'));
   if (!bt){ try{ bt = localStorage.getItem('ocs-theme'); }catch(e){} }
@@ -610,6 +661,8 @@ const LAMP_ON  = new THREE.MeshBasicMaterial({color:0xc4f2ff});
 const LAMP_OFF = new THREE.MeshBasicMaterial({color:0x1b2a36});
 
 /* ============ 材质：分四档，不再全场一个质感 ============ */
+/* 强调材质一律在构造时就按当前主题取色并登记 key，首帧即正确，不留历史字面量。 */
+const T3 = THEME_3D[curTheme];
 const M = {
   /* 一档 哑光漆：大面壳体，占画面最多，中性深灰不带蓝 */
   paint:    new THREE.MeshStandardMaterial({color:0x2e3338, map:TEX_PANEL,
@@ -633,16 +686,16 @@ const M = {
   glass:    new THREE.MeshStandardMaterial({color:0x0d2230, metalness:.18, roughness:.08,
               transparent:true, opacity:.40, side:THREE.DoubleSide}),
   /* 冷发光：入口、地面、非能量部件用 */
-  glow:     new THREE.MeshBasicMaterial({color:0x6fd8e8, transparent:true, opacity:.52}),
+  glow:     accentMat('accent', new THREE.MeshBasicMaterial({color:T3.accent, transparent:true, opacity:.52})),
   /* 暖发光：反应堆核心专用，画面唯一暖色焦点 */
-  glowHot:  new THREE.MeshBasicMaterial({color:0xff9a3c, transparent:true, opacity:.62}),
-  glowPu:   new THREE.MeshBasicMaterial({color:0x9a86d8, transparent:true, opacity:.46}),
-  edge:     new THREE.LineBasicMaterial({color:0x2f5568, transparent:true, opacity:.18}),
-  edgePu:   new THREE.LineBasicMaterial({color:0x7a6aa8, transparent:true, opacity:.26}),
-  halo: new THREE.MeshBasicMaterial({color:0x5ee7f2, transparent:true, opacity:.032,   // 仅首帧默认，applyTheme3D(L369 起) 随后涂成 p.accent
-        blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide}),
-  haloHot: new THREE.MeshBasicMaterial({color:0xff8a28, transparent:true, opacity:.05,
-        blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide}),
+  glowHot:  accentMat('accent2', new THREE.MeshBasicMaterial({color:T3.accent2, transparent:true, opacity:.62})),
+  glowPu:   accentMat('accent2', new THREE.MeshBasicMaterial({color:T3.accent2, transparent:true, opacity:.46})),
+  edge:     accentMat('accent', new THREE.LineBasicMaterial({color:T3.accent, transparent:true, opacity:.18})),
+  edgePu:   accentMat('accent2', new THREE.LineBasicMaterial({color:T3.accent2, transparent:true, opacity:.26})),
+  halo: accentMat('accent', new THREE.MeshBasicMaterial({color:T3.accent, transparent:true, opacity:.032,
+        blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide})),
+  haloHot: accentMat('accent2', new THREE.MeshBasicMaterial({color:T3.accent2, transparent:true, opacity:.05,
+        blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide})),
   /* 警示橙：全画面占比压到 5% 以内 */
   warn: new THREE.MeshStandardMaterial({color:0xd4671f, metalness:.3, roughness:.6,
           emissive:0x8a3a08, emissiveIntensity:.45}),
@@ -701,9 +754,10 @@ function ringGlowTex(r,g,b){
   t.needsUpdate = true;
   return t;
 }
-/* 冷蓝环带（底座用）和更宽的冷蓝天光池（地面用） */
-const TEX_RING_COLD = ringGlowTex(70,165,235);
-const TEX_POOL_COLD = glowTex(48,120,190);
+/* 环带（底座用）和光池（地面用）贴图只存 alpha 形状，RGB 置白；
+   实际颜色一律由材质的主题 colorKey 决定，不再用蓝色贴图叠主题色造成串色。 */
+const TEX_RING = ringGlowTex(255,255,255);
+const TEX_POOL = glowTex(255,255,255);
 
 /* ============ 工具 ============ */
 function edges(mesh, mat){
@@ -760,8 +814,8 @@ function buildEntry(){
   }
   const drum = new THREE.Mesh(new THREE.CylinderGeometry(1.5,1.5,.55,40,1,true), M.metalDark);
   drum.rotation.x = Math.PI/2; g.add(drum, edges(drum));
-  const lensMat = new THREE.MeshBasicMaterial({color:0x2fd6ea, transparent:true, opacity:.5,
-    blending:THREE.AdditiveBlending, depthWrite:false});
+  const lensMat = accentMat('accent', new THREE.MeshBasicMaterial({color:T3.accent, transparent:true, opacity:.5,
+    blending:THREE.AdditiveBlending, depthWrite:false}));
   const lens = new THREE.Mesh(new THREE.CircleGeometry(.9, 40), lensMat);
   lens.position.z = .3; g.add(lens);
   const sp = new THREE.Sprite(SPR.cy.clone());
@@ -1054,10 +1108,11 @@ function addMod(id, group, meta){
   /* 底座冷蓝光环：一圈从底座边缘向外扩散的辉光，是"基座光"的来源。
      y 略低于底座底面，贴着安装面，不做悬浮。 */
   {
+    const gg = THEME_3D[curTheme].groundGlow;
     const ring = new THREE.Mesh(
       new THREE.PlaneGeometry(pw * 2.5, pd * 2.5),
-      new THREE.MeshBasicMaterial({map:TEX_RING_COLD, transparent:true,
-        blending:THREE.AdditiveBlending, depthWrite:false, opacity:.3})
+      new THREE.MeshBasicMaterial({map:TEX_RING, color:THEME_3D[curTheme][gg.colorKey],
+        transparent:true, blending:gg.blend, depthWrite:false, opacity:gg.pedestalOp})
     );
     ring.rotation.x = -Math.PI / 2;
     ring.position.set(group.position.x, -.02, group.position.z);
@@ -1186,9 +1241,11 @@ const flows = [];
 const pipes = [];
 
 function buildPipe(entry, a, b){
-  const mid = a.clone().add(b).multiplyScalar(.5);
+  const pa = a.clone();
+  const pb = b.clone();
+  const mid = pa.clone().add(pb).multiplyScalar(.5);
   mid.y += .5;
-  const curve = new THREE.CatmullRomCurve3([a, mid, b]);
+  const curve = new THREE.CatmullRomCurve3([pa, mid, pb]);
   const geo = new THREE.TubeGeometry(curve, 32, .115, 7, false);
   if (entry.mesh){
     entry.mesh.geometry.dispose();
@@ -1294,30 +1351,33 @@ grid.position.y = -6.2;
 grid.material.transparent = true; grid.material.opacity = .58;
 scene.add(grid);
 
-/* 地面冷蓝光池：两层，一层大范围底光，一层沿流水线拉长的窄带。
-   让地面不再是一块纯黑，而是有冷蓝辉光，和中央暖橙核心形成冷暖对立。 */
+/* 地面光池：两层，一层大范围底光，一层沿流水线拉长的窄带。
+   颜色走主题 groundGlow.colorKey，混合模式与强度走 groundGlow 分主题参数，
+   和管路同一套单源规则：构造与切主题都不写死字面量。 */
 (function groundPool(){
+  const gg = THEME_3D[curTheme].groundGlow;
+  const gc = THEME_3D[curTheme][gg.colorKey];
   // 大范围底光
   const wide = new THREE.Mesh(
     new THREE.PlaneGeometry(64, 40),
-    new THREE.MeshBasicMaterial({map:TEX_POOL_COLD, transparent:true,
-      blending:THREE.AdditiveBlending, depthWrite:false, opacity:.10})
+    groundLight(new THREE.MeshBasicMaterial({map:TEX_POOL, color:gc, transparent:true,
+      blending:gg.blend, depthWrite:false, opacity:gg.wideOp}), gg.colorKey, g=>g.wideOp)
   );
   wide.rotation.x = -Math.PI / 2;
   wide.position.set(1.4, -6.16, 0);
   scene.add(wide);
 
-  // 沿流水线的窄光带：整条产线像架在一道冷蓝光带上
+  // 沿流水线的窄光带：整条产线像架在一道光带上（强度按主题分参，浅底不再加性发白）
   const band = new THREE.Mesh(
     new THREE.PlaneGeometry(40, 11),
-    new THREE.MeshBasicMaterial({map:TEX_POOL_COLD, transparent:true,
-      blending:THREE.AdditiveBlending, depthWrite:false, opacity:.14})
+    groundLight(new THREE.MeshBasicMaterial({map:TEX_POOL, color:gc, transparent:true,
+      blending:gg.blend, depthWrite:false, opacity:gg.bandOp}), gg.colorKey, g=>g.bandOp)
   );
   band.rotation.x = -Math.PI / 2;
   band.position.set(1.4, -6.14, 0);
   scene.add(band);
 
-  // 底座平面高度的低位冷蓝补光：只扫到底座下侧和阴影，不抬平整体明度
+  // 底座平面高度的低位补光：只扫到底座下侧和阴影，不抬平整体明度
   const g1 = new THREE.PointLight(0x3fa8e0, .55, 13, 2);
   g1.position.set(-7, .5, 2.4); scene.add(g1);
   const g2 = new THREE.PointLight(0x3fa8e0, .55, 13, 2);
@@ -1325,29 +1385,35 @@ scene.add(grid);
 
   /* 基座环带：宽光带 + 一条亮线，给地面一个"发射台"的边界。
      光池负责氛围，环带负责结构，只有细线会显得悬空，必须有宽度才贴地。 */
-  const bandMat = new THREE.MeshBasicMaterial({color:0x62cff5, transparent:true,
-    opacity:.12, blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide});
+  const bandMat = groundLight(new THREE.MeshBasicMaterial({color:gc, transparent:true,
+    opacity:gg.baseOp[0], blending:gg.blend, depthWrite:false, side:THREE.DoubleSide}),
+    gg.colorKey, g=>g.baseOp[0]);
   [[11.1, 12.3], [18.0, 19.4]].forEach(([r0, r1], i)=>{
-    const bg = new THREE.Mesh(new THREE.RingGeometry(r0, r1, 128, 1), bandMat.clone());
-    bg.material.opacity = i ? .045 : .07;
+    const bm = i === 0 ? bandMat
+      : groundLight(bandMat.clone(), gg.colorKey, g=>g.baseOp[1]);
+    bm.opacity = gg.baseOp[i];
+    const bg = new THREE.Mesh(new THREE.RingGeometry(r0, r1, 128, 1), bm);
     bg.rotation.x = -Math.PI / 2;
     bg.position.set(1.4, -6.12, 0);
     scene.add(bg);
   });
   /* 亮线压在光带外沿，交代边界 */
-  const ringMat = new THREE.MeshBasicMaterial({color:0x9fe4ff, transparent:true,
-    opacity:.42, blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide});
+  const ringMat = groundLight(new THREE.MeshBasicMaterial({color:gc, transparent:true,
+    opacity:gg.ringOp[0], blending:gg.blend, depthWrite:false, side:THREE.DoubleSide}),
+    gg.colorKey, g=>g.ringOp[0]);
   [[12.32, .1], [19.36, .08]].forEach(([r, wd], i)=>{
-    const rg = new THREE.Mesh(new THREE.RingGeometry(r, r + wd, 128, 1), ringMat.clone());
-    rg.material.opacity = i ? .18 : .32;
+    const rm = i === 0 ? ringMat
+      : groundLight(ringMat.clone(), gg.colorKey, g=>g.ringOp[1]);
+    rm.opacity = gg.ringOp[i];
+    const rg = new THREE.Mesh(new THREE.RingGeometry(r, r + wd, 128, 1), rm);
     rg.rotation.x = -Math.PI / 2;
     rg.position.set(1.4, -6.12, 0);
     scene.add(rg);
   });
 
   /* 环上的刻度短线：每 15° 一段，像发射台的定位标记 */
-  const tickMat = new THREE.MeshBasicMaterial({color:0x9fe4ff, transparent:true,
-    opacity:.34, blending:THREE.AdditiveBlending, depthWrite:false});
+  const tickMat = groundLight(new THREE.MeshBasicMaterial({color:gc, transparent:true,
+    opacity:gg.tickOp, blending:gg.blend, depthWrite:false}), gg.colorKey, g=>g.tickOp);
   for (let i = 0; i < 24; i++){
     const a = i / 24 * Math.PI * 2;
     const tk = new THREE.Mesh(new THREE.PlaneGeometry(.09, .55), tickMat);
@@ -1385,8 +1451,8 @@ beamCore.position.set(0, 8.4, 0); scene.add(beamCore);
 /* 选中光环 */
 const selRing = new THREE.Mesh(
   new THREE.TorusGeometry(1, .03, 8, 64),
-  new THREE.MeshBasicMaterial({color:0x5ee7f2, transparent:true, opacity:0,   // 仅首帧默认，applyTheme3D 随后涂成 p.accent
-    blending:THREE.AdditiveBlending, depthWrite:false})
+  accentMat('accent', new THREE.MeshBasicMaterial({color:T3.accent, transparent:true, opacity:0,
+    blending:THREE.AdditiveBlending, depthWrite:false}))
 );
 scene.add(selRing);
 
@@ -1406,34 +1472,37 @@ function applyCam(){
   camera.lookAt(t);
 }
 
-canvas.addEventListener('pointerdown', e=>{
+function onPointerDown(e){
   dragging = true; moved = 0; lastX = e.clientX; lastY = e.clientY;
   canvas.setPointerCapture(e.pointerId);
-});
-canvas.addEventListener('pointermove', e=>{
+}
+function onPointerMove(e){
   if (!dragging) return;
   const dx = e.clientX - lastX, dy = e.clientY - lastY;
   lastX = e.clientX; lastY = e.clientY;
   moved += Math.abs(dx) + Math.abs(dy);
   goal.theta -= dx * 0.005;
   goal.phi = Math.max(.32, Math.min(2.45, goal.phi - dy * 0.004));
-});
-canvas.addEventListener('pointerup', e=>{
+}
+function onPointerUp(e){
   dragging = false;
   if (moved < 6) pickAt(e.clientX, e.clientY);
-});
-canvas.addEventListener('wheel', e=>{
+}
+function onWheel(e){
   e.preventDefault();
   /* 半径必须双向有界：上限 40 留出约两档拉远（默认 25），再滚不再变化（静默停住），
      否则会越滚越远、被雾整片吃掉；下限 6 保住模块特写 */
   const next = goal.radius * (1 + e.deltaY * 0.0012);
   goal.radius = Math.max(6, Math.min(40, next));
-}, {passive:false});
+}
+canvas.addEventListener('pointerdown', onPointerDown);
+canvas.addEventListener('pointermove', onPointerMove);
+canvas.addEventListener('pointerup', onPointerUp);
+canvas.addEventListener('wheel', onWheel, {passive:false});
 
 /* ============ 拾取 ============ */
 const ray = new THREE.Raycaster();
 const ndc = new THREE.Vector2();
-let selected = null;
 let selected_prev = null;
 let sweepT = 99;              // 选中流光进度（秒）
 const SWEEP_DUR = 1.2;        // 走一圈的时长
@@ -1494,21 +1563,27 @@ function fire(){
 
 /* ============ 左侧清单 ============ */
 const list = document.getElementById('list');
-const ORDER = ['entry','core','guard','tiku','model','save'];
 const IDX = {entry:'01', core:'02', guard:'03', tiku:'04', model:'05', save:'06'};
 list.innerHTML = ORDER.map(k=>
-  '<div class="item" data-id="'+k+'"><span class="ix">'+IDX[k]+'</span>'
+  '<div class="item ocs-card" tabindex="0" data-id="'+k+'"><span class="ix">'+IDX[k]+'</span>'
   + '<span class="nm">'+MODS[k].meta.name+'</span>'
   + '<span class="sub" data-sub="'+k+'">—</span></div>'
 ).join('');
-list.addEventListener('click', e=>{
+function onListClick(e){
   const it = e.target.closest('.item');
   if (!it) return;
+  select(selected === it.dataset.id ? null : it.dataset.id);
+}
+list.addEventListener('click', onListClick);
+list.addEventListener('keydown', e=>{
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  const it = e.target.closest('.item');
+  if (!it) return;
+  e.preventDefault();
   select(selected === it.dataset.id ? null : it.dataset.id);
 });
 
 /* ============ 右侧详情 ============ */
-let STATS = null;
 /* 小标题 + 段落组 */
 function sec(h, paras){
   return '<div class="dsec"><div class="h">'+h+'</div>'
@@ -1602,46 +1677,53 @@ function vendorStats(){
 }
 
 /* ============ 数据同步 ============ */
-async function sync(){
-  try{
-    const r = await fetch('/api/status', {cache:'no-store'});
-    const d = await r.json();
-    if (!d || !d.ready) return;
-    STATS = d;
-    document.getElementById('top-total').textContent = d.answer.total;
-    document.getElementById('led-relay').className = 'led ' + (d.svc.relay.up ? 'on' : 'off');
-    document.getElementById('led-tiku').className = 'led ' + (d.svc.tiku.up ? 'on' : 'off');
-    const by = d.answer.by_source || {};
-    ORDER.forEach(k=>{
-      const el = document.querySelector('[data-sub="'+k+'"]');
-      if (!el) return;
-      let v = '—';
-      if (k === 'entry') v = d.answer.total;
-      if (k === 'core') v = (d.answer.avg||0).toFixed(2) + 's';
-      if (k === 'guard') v = by.guard;
-      if (k === 'tiku') v = by.tiku;
-      if (k === 'model') v = by.model;
-      if (k === 'save') v = d.answer.total;
-      // 0 别裸着显示：口径是“今天没走过这条链路”，不是链路挂了
-      el.textContent = (Number(v) === 0 && (k === 'guard' || k === 'tiku' || k === 'model')) ? '0 今日无' : v;
-    });
-    renderDetail();
-  }catch(e){}
+/* 通知统一走共享交互层 lib/ocs-ui.js；保留 ocsNotice / ocsNoticeHide 签名。 */
+function ocsNotice(message, retry, type){
+  if (typeof OCSUi === 'undefined') return;
+  OCSUi.toast(message, type || 'info', {
+    retry: (typeof retry === 'function') ? retry : undefined
+  });
+}
+function ocsNoticeHide(){ if (typeof OCSUi !== 'undefined') OCSUi.hideAll(); }
+
+function applySync(d){
+  STATS = d;
+  document.getElementById('top-total').textContent = d.answer.total;
+  document.getElementById('led-relay').className = 'led ' + (d.svc.relay.up ? 'on' : 'off');
+  document.getElementById('led-tiku').className = 'led ' + (d.svc.tiku.up ? 'on' : 'off');
+  const by = d.answer.by_source || {};
+  ORDER.forEach(k=>{
+    const el = document.querySelector('[data-sub="'+k+'"]');
+    if (!el) return;
+    let v = '—';
+    if (k === 'entry') v = d.answer.total;
+    if (k === 'core') v = (d.answer.avg||0).toFixed(2) + 's';
+    if (k === 'guard') v = by.guard;
+    if (k === 'tiku') v = by.tiku;
+    if (k === 'model') v = by.model;
+    if (k === 'save') v = d.answer.total;
+    // 0 别裸着显示：口径是“今天没走过这条链路”，不是链路挂了
+    el.textContent = (Number(v) === 0 && (k === 'guard' || k === 'tiku' || k === 'model')) ? '0 今日无' : v;
+  });
+  renderDetail();
 }
 
 /* ============ 按钮 ============ */
-document.getElementById('b-rot').addEventListener('click', e=>{
+function onRotateClick(e){
   autoRot = !autoRot;
   e.currentTarget.classList.toggle('on', autoRot);
-});
-document.getElementById('b-exp').addEventListener('click', ()=>applyExplode(!exploded));
-document.getElementById('b-fire').addEventListener('click', fire);
-document.getElementById('b-reset').addEventListener('click', ()=>{
+}
+function onExpandClick(){ applyExplode(!exploded); }
+function onResetClick(){
   goal.theta = .38; goal.phi = .86; goal.radius = 25;
   goal.target.set(1.6, 1.75, 0);
   select(null);
   applyExplode(false);
-});
+}
+document.getElementById('b-rot').addEventListener('click', onRotateClick);
+document.getElementById('b-exp').addEventListener('click', onExpandClick);
+document.getElementById('b-fire').addEventListener('click', fire);
+document.getElementById('b-reset').addEventListener('click', onResetClick);
 
 /* ============ 尺寸 ============ */
 function resize(){
@@ -1657,9 +1739,35 @@ window.addEventListener('resize', resize);
 /* ============ 主循环 ============ */
 const clock = new THREE.Clock();
 let booted = false;
+let rafId = null;
+const _pipeA = new THREE.Vector3();
+const _pipeB = new THREE.Vector3();
+const _motionQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+let reducedMotion = !!(_motionQuery && _motionQuery.matches);
+let _onMotion = null;
+if (_motionQuery) {
+  _onMotion = e => { reducedMotion = !!e.matches; };
+  if (_motionQuery.addEventListener) _motionQuery.addEventListener('change', _onMotion);
+  else if (_motionQuery.addListener) _motionQuery.addListener(_onMotion);
+}
+
+function startLoop(){
+  if (life === 'destroyed') return;
+  if (document.hidden){ life = 'paused'; return; }
+  life = 'running';
+  if (rafId === null) rafId = requestAnimationFrame(loop);
+}
+function stopLoop(){
+  if (rafId !== null){ cancelAnimationFrame(rafId); rafId = null; }
+  if (life !== 'destroyed') life = 'paused';
+}
 
 function loop(){
-  requestAnimationFrame(loop);
+  rafId = null;
+  if (life === 'destroyed') return;
+  if (document.hidden){ life = 'paused'; }
+  if (document.hidden) return;
+  rafId = requestAnimationFrame(loop);
   const dt = Math.min(.05, clock.getDelta());
   const t = clock.elapsedTime;
 
@@ -1671,7 +1779,7 @@ function loop(){
   ctl.radius += (goal.radius - ctl.radius) * .085;
   ctl.target.lerp(goal.target, .085);
   applyCam();
-if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) autoRot = false;
+  if (reducedMotion) autoRot = false;
 
   // 模块展开动画
   Object.keys(MODS).forEach(k=>{
@@ -1707,12 +1815,12 @@ if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').m
 
   // 管道跟随：模块位置一变就重建对应管段（拆解/复位时连线一起走）
   pipes.forEach(p=>{
-    const a = MODS[p.fromId].group.position.clone().add(p.offF);
-    const b = MODS[p.toId].group.position.clone().add(p.offT);
-    if (p.lastA && a.distanceToSquared(p.lastA) < 2e-5 && b.distanceToSquared(p.lastB) < 2e-5) return;
-    buildPipe(p, a, b);
-    if (p.lastA){ p.lastA.copy(a); p.lastB.copy(b); }
-    else { p.lastA = a.clone(); p.lastB = b.clone(); }
+    _pipeA.copy(MODS[p.fromId].group.position).add(p.offF);
+    _pipeB.copy(MODS[p.toId].group.position).add(p.offT);
+    if (p.lastA && _pipeA.distanceToSquared(p.lastA) < 2e-5 && _pipeB.distanceToSquared(p.lastB) < 2e-5) return;
+    buildPipe(p, _pipeA, _pipeB);
+    if (p.lastA){ p.lastA.copy(_pipeA); p.lastB.copy(_pipeB); }
+    else { p.lastA = _pipeA.clone(); p.lastB = _pipeB.clone(); }
   });
 
   // 核心呼吸 + 点火
@@ -1721,9 +1829,10 @@ if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').m
   coreMod.group.scale.setScalar(1 + fireT * .22);
   coreLight.intensity = 1.4 + fireT * 4.2;
 
-  /* 底座光环：恒亮标识「这个模块在场」，点火时一起增亮 */
+  /* 底座光环：恒亮标识「这个模块在场」，点火时一起增亮；强度同样按主题分参 */
+  const ggNow = THEME_3D[curTheme].groundGlow;
   for (let i = 0; i < GROUND_GLOW.length; i++){
-    GROUND_GLOW[i].material.opacity = .26 + fireT * .16;
+    GROUND_GLOW[i].material.opacity = ggNow.pedestalOp + fireT * ggNow.pedestalPulse;
   }
   coreMod.group.children.forEach(o=>{
     if (o.userData && o.userData.spin){
@@ -1777,23 +1886,92 @@ if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').m
 }
 
 /* ============ 启动 ============ */
-/* ============ 主题启动 ============ */
-(function initTheme(){
-  let t = normalizeTheme(QS.get('theme'));
-  if (!t){ try{ t = localStorage.getItem('ocs-theme'); }catch(e){} }
-  t = normalizeTheme(t);
-  applyTheme3D(THEME_3D[t] ? t : 'aurora', false);
-  document.querySelectorAll('.themes button').forEach(b=>{
-    b.addEventListener('click', ()=>applyTheme3D(b.dataset.t, false));
-  });
-})();
+/* ============ 主题启动（共享运行时） ============ */
+OCSTheme.init({
+  storageKeys: ['ocs-theme'],
+  defaultTheme: 'aurora',
+  onChange: (t)=>applyTheme3D(THEME_3D[t] ? t : 'aurora', false)
+});
+
+function safeOff(target, type, fn, opts){
+  try{ target.removeEventListener(type, fn, opts); }catch(e){}
+}
+function onVisibilityChange(){
+  if (life === 'destroyed') return;
+  if (document.hidden) stopLoop(); else startLoop();
+}
+function onPageHide(e){ if (!e.persisted) disposeScene(); }
+function disposeScene(){
+  if (life === 'destroyed') return;
+  stopLoop();
+  life = 'destroyed';
+  try{
+    scene.traverse(o=>{
+      if (o.geometry && o.geometry.dispose) o.geometry.dispose();
+      const mats = Array.isArray(o.material) ? o.material : (o.material ? [o.material] : []);
+      mats.forEach(m=>{
+        Object.keys(m).forEach(k=>{
+          const v = m[k];
+          if (v && v.isTexture && v.dispose) v.dispose();
+        });
+        if (m.dispose) m.dispose();
+      });
+    });
+    if (composer && composer.dispose) composer.dispose();
+    if (renderer){
+      renderer.dispose();
+      if (renderer.forceContextLoss) renderer.forceContextLoss();
+    }
+  }catch(e){}
+  if (_motionQuery){
+    try{
+      if (_motionQuery.removeEventListener) _motionQuery.removeEventListener('change', _onMotion);
+      else if (_motionQuery.removeListener) _motionQuery.removeListener(_onMotion);
+    }catch(e){}
+  }
+  safeOff(canvas, 'pointerdown', onPointerDown);
+  safeOff(canvas, 'pointermove', onPointerMove);
+  safeOff(canvas, 'pointerup', onPointerUp);
+  safeOff(canvas, 'wheel', onWheel, {passive:false});
+  safeOff(list, 'click', onListClick);
+  safeOff(document.getElementById('b-rot'), 'click', onRotateClick);
+  safeOff(document.getElementById('b-exp'), 'click', onExpandClick);
+  safeOff(document.getElementById('b-fire'), 'click', fire);
+  safeOff(document.getElementById('b-reset'), 'click', onResetClick);
+  safeOff(window, 'resize', resize);
+  safeOff(document, 'visibilitychange', onVisibilityChange);
+  safeOff(window, 'pagehide', onPageHide);
+  safeOff(window, 'beforeunload', disposeScene);
+}
+document.addEventListener('visibilitychange', onVisibilityChange);
+window.addEventListener('pagehide', onPageHide);
+window.addEventListener('beforeunload', disposeScene);
 
 resize();
 applyCam();
 renderDetail();
-sync(); setInterval(sync, 3000);
-loop();
+life = 'running';
+if (document.hidden) stopLoop();
 setTimeout(()=>document.getElementById('boot').classList.add('in'), 2500);
+startLoop();
+</script>
+<script>
+(function(){
+  var badge = document.getElementById('version-badge');
+  if (!badge || typeof window.fetch !== 'function') return;
+  window.fetch('/api/version', {cache: 'no-store'}).then(function(r){
+    if (!r.ok) throw new Error('version unavailable');
+    return r.json();
+  }).then(function(data){
+    var version = data && typeof data.version === 'string' ? data.version.trim() : '';
+    if (!version) throw new Error('version missing');
+    badge.textContent = version;
+    badge.hidden = false;
+  }).catch(function(){
+    badge.textContent = '';
+    badge.hidden = true;
+  });
+})();
 </script>
 </body>
 </html>

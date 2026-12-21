@@ -12,11 +12,17 @@ import io
 import re
 import json
 import time
+import hashlib
+import fnmatch
 import datetime
 import subprocess
+import secrets
+import hmac
 import threading
+import queue
 import urllib.request
 import urllib.error
+import urllib.parse
 try:
     import psutil
 except Exception:
@@ -50,15 +56,254 @@ TEST_AUDIT_LOG = os.path.join(ROOT, "relay_test_audit.log")
 # 改成按 ROOT 的上一级推导（包里 ROOT 是「程序」、开发树是「答题系统」），
 # 文件不在时一律安全降级：read_text 返回空、卡片显示空值，不抛异常。
 BASE = os.path.dirname(ROOT)                  # 安装根 / 工程根
+SECURITY_LOG = os.path.join(ROOT, "panel_security.log")
+LIB_EXTS = {"js": "application/javascript; charset=utf-8",
+            "css": "text/css; charset=utf-8",
+            "glb": "model/gltf-binary",
+            "gltf": "model/gltf+json",
+            "png": "image/png",
+            "jpg": "image/jpeg",
+            "bin": "application/octet-stream"}
 TEST_ROOT = os.path.join(BASE, "测试")
 TEST_LOG = os.path.join(TEST_ROOT, "夜间压测", "edge_to_1130.log")
 BATCH_STATE = os.path.join(TEST_ROOT, "_跑批状态.json")   # 浸泡每轮覆盖写
 CTRL_STATE = os.path.join(TEST_ROOT, "_主控状态.json")    # 通宵主控每 30s 覆盖写
 
+PANEL_VERSION = "1.0.0+m5"
 PANEL_PORT = 8770
 RELAY_PORT = 8765
 TIKU_PORT = 8060
+_PANEL_STARTED_AT = time.time()
 REFRESH_SEC = 4
+MAX_POST_BODY = 64 * 1024
+IDLE_AFTER_SEC = 60          # 这么久没人访问就降低 build 频率
+IDLE_REFRESH_SEC = 30        # 空闲时最多 30 秒补一次快照
+STATIC_MAX_BYTES = 8 * 1024 * 1024
+STATIC_CACHE_LIMIT = 128 * 1024
+STATIC_CHUNK = 64 * 1024
+WB_GET_TTL = 2.0
+AUTH_FAIL_WINDOW = 60
+AUTH_FAIL_LIMIT = 10
+_PANEL_AUTH_LOCK = threading.Lock()
+_PANEL_AUTH_FAILS = {}
+PANEL_SESSION_COOKIE = "OCS_PANEL_SESS"
+PANEL_SESSION_ENV = "OCS_PANEL_SESSION_MAX"
+PANEL_SESSION_DEFAULT = 1800
+PANEL_SESSION_MIN = 60
+PANEL_SESSION_LIMIT = 1024
+PANEL_NO_SESSION_ENV = "OCS_PANEL_NO_SESSION"
+PANEL_SESSION_ERROR = "需要有效的面板会话，请刷新页面后重试"
+_PANEL_SESSIONS = {}
+_PANEL_SESSIONS_LOCK = threading.Lock()
+
+# M6：给启动器一个轻量的“这是哪版代码”指纹（含四页 HTML）。只看相对路径/大小/mtime_ns，
+# 不读 three.min.js 等大文件全文；结果缓存 5 秒，避免每个 /api/version 都扫盘。
+_CODE_FP_CACHE = {"mono": 0.0, "value": "", "files": 0}
+_CODE_FP_LOCK = threading.Lock()
+_CODE_FP_TTL = 5.0
+
+
+def _code_fingerprint_files():
+    """返回 (相对路径, 绝对路径) 列表，覆盖面板服务本体、lib/ 与四页 HTML。"""
+    found = []
+    main_py = os.path.join(HERE, "panel_server.py")
+    if os.path.isfile(main_py):
+        found.append(("panel_server.py", main_py))
+    for name in ("console.html", "show.html", "show3d.html", "wrongbook.html"):
+        full = os.path.join(HERE, name)
+        if os.path.isfile(full):
+            found.append((name, full))
+    lib_dir = os.path.join(HERE, "lib")
+    if os.path.isdir(lib_dir):
+        for root, dirs, files in os.walk(lib_dir):
+            dirs[:] = sorted(d for d in dirs if d != "__pycache__")
+            for fn in sorted(files):
+                if fnmatch.fnmatch(fn, "*.before*"):
+                    continue
+                full = os.path.join(root, fn)
+                if not os.path.isfile(full):
+                    continue
+                rel = os.path.relpath(full, HERE).replace("\\", "/")
+                found.append((rel, full))
+    found.sort(key=lambda item: item[0])
+    return found
+
+
+def _code_fingerprint_info(force=False):
+    """返回 (16 位指纹, 参与文件数)；短缓存，force=True 时强制重扫。"""
+    now = time.monotonic()
+    with _CODE_FP_LOCK:
+        if (not force and _CODE_FP_CACHE["value"]
+                and now - _CODE_FP_CACHE["mono"] < _CODE_FP_TTL):
+            return _CODE_FP_CACHE["value"], _CODE_FP_CACHE["files"]
+        h = hashlib.sha256()
+        files = _code_fingerprint_files()
+        for rel, full in files:
+            try:
+                st = os.stat(full)
+            except OSError:
+                continue
+            h.update(("%s|%d|%d\n" % (rel, st.st_size, st.st_mtime_ns)).encode("utf-8"))
+        value = h.hexdigest()[:16]
+        _CODE_FP_CACHE.update({"mono": now, "value": value, "files": len(files)})
+        return value, len(files)
+
+
+def code_fingerprint(force=False):
+    """面板代码指纹（panel_server.py + lib/ 递归 + 四页 HTML），16 位十六进制。"""
+    return _code_fingerprint_info(force)[0]
+
+
+def _panel_host_ok(host, port):
+    """Host 只允许本机回环；含空白/凭证/路径/非回环主机一律拒绝，缺失拒绝。"""
+    if not host or any(ch.isspace() for ch in host):
+        return False
+    if "@" in host or "/" in host or "\\" in host:
+        return False
+    try:
+        u = urllib.parse.urlsplit("http://" + host)
+    except ValueError:
+        return False
+    name = (u.hostname or "").lower()
+    if name == "localhost":
+        name = "127.0.0.1"
+    if name not in ("127.0.0.1", "::1"):
+        return False
+    try:
+        p = u.port
+    except ValueError:
+        return False
+    return p is None or p == int(port)
+
+
+def _panel_origin_kind(origin, port):
+    if not origin:
+        return "none"
+    if _panel_origin_ok(origin, port):
+        return "loopback"
+    try:
+        u = urllib.parse.urlsplit(origin)
+    except ValueError:
+        return "origin"
+    if u.scheme in ("chrome-extension", "moz-extension"):
+        return "ext"
+    return "origin"
+
+
+def _panel_auth_limited(ip):
+    now = time.monotonic()
+    with _PANEL_AUTH_LOCK:
+        q = _PANEL_AUTH_FAILS.get(ip)
+        if not q:
+            return False
+        q[:] = [t for t in q if t > now - AUTH_FAIL_WINDOW]
+        if not q:
+            _PANEL_AUTH_FAILS.pop(ip, None)
+            return False
+        return len(q) >= AUTH_FAIL_LIMIT
+
+
+def _panel_auth_fail(ip):
+    now = time.monotonic()
+    with _PANEL_AUTH_LOCK:
+        q = _PANEL_AUTH_FAILS.setdefault(ip, [])
+        q[:] = [t for t in q if t > now - AUTH_FAIL_WINDOW]
+        q.append(now)
+
+
+def _panel_no_session():
+    return os.environ.get(PANEL_NO_SESSION_ENV, "").strip() == "1"
+
+
+def _panel_session_ttl():
+    raw = os.environ.get(PANEL_SESSION_ENV, "").strip()
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return PANEL_SESSION_DEFAULT
+    return max(PANEL_SESSION_MIN, value)
+
+
+def _panel_session_prune_locked(now):
+    ttl = _panel_session_ttl()
+    stale = [sid for sid, sess in _PANEL_SESSIONS.items()
+             if now - sess["last_seen"] > ttl]
+    for sid in stale:
+        _PANEL_SESSIONS.pop(sid, None)
+    if len(_PANEL_SESSIONS) > PANEL_SESSION_LIMIT:
+        ordered = sorted(_PANEL_SESSIONS.items(), key=lambda item: item[1]["last_seen"])
+        for sid, _ in ordered[:len(_PANEL_SESSIONS) - PANEL_SESSION_LIMIT]:
+            _PANEL_SESSIONS.pop(sid, None)
+
+
+def _panel_session_new(now=None):
+    now = time.monotonic() if now is None else now
+    sid = secrets.token_urlsafe(32)
+    sess = {"csrf": secrets.token_urlsafe(32), "created_at": now, "last_seen": now}
+    with _PANEL_SESSIONS_LOCK:
+        _panel_session_prune_locked(now)
+        _PANEL_SESSIONS[sid] = sess
+        _panel_session_prune_locked(now)
+    return sid, dict(sess)
+
+
+def _panel_session_get(sid, now=None):
+    if not sid:
+        return None
+    now = time.monotonic() if now is None else now
+    ttl = _panel_session_ttl()
+    with _PANEL_SESSIONS_LOCK:
+        _panel_session_prune_locked(now)
+        sess = _PANEL_SESSIONS.get(sid)
+        if sess is None or now - sess["last_seen"] > ttl:
+            _PANEL_SESSIONS.pop(sid, None)
+            return None
+        sess["last_seen"] = now
+        return dict(sess)
+
+
+def _panel_cookie_sid(cookie_header):
+    for part in (cookie_header or "").split(";"):
+        name, sep, value = part.strip().partition("=")
+        if sep and name == PANEL_SESSION_COOKIE:
+            return value.strip()
+    return ""
+
+
+def _panel_session_cookie(sid):
+    return "%s=%s; HttpOnly; SameSite=Strict; Path=/; Max-Age=%d" % (
+        PANEL_SESSION_COOKIE, sid, _panel_session_ttl())
+
+
+def _panel_ensure_session(cookie_header, now=None):
+    now = time.monotonic() if now is None else now
+    sid = _panel_cookie_sid(cookie_header)
+    sess = _panel_session_get(sid, now)
+    if sess is not None:
+        return sid, sess, False
+    sid, sess = _panel_session_new(now)
+    return sid, sess, True
+
+
+def _panel_origin_ok(origin, port):
+    """POST 的 Origin 白名单：同源本机地址。无 Origin 视为本机脚本/旧客户端放行。"""
+    if not origin:
+        return True
+    try:
+        u = urllib.parse.urlsplit(origin)
+    except ValueError:
+        return False
+    if u.scheme != "http" or u.path not in ("", "/"):
+        return False
+    host = (u.hostname or "").lower()
+    if host == "localhost":
+        host = "127.0.0.1"
+    if host != "127.0.0.1":
+        return False
+    try:
+        return u.port == int(port)
+    except (TypeError, ValueError):
+        return False
 # 面板每 4 秒刷新一次、一次要查 4 个端口，子进程不带这个标志时
 # 每查一次就在桌面闪一个黑框（用户实际遭遇过）。统一在这里关掉。
 _NO_WINDOW = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
@@ -74,10 +319,36 @@ RE_BLOCK = re.compile(
     r"题目:\r?\n(.*?)\r?\n采用答案\(([^)]*)\): (.*?)\s+耗时=([\d.]+)s", re.S)
 RE_ERR = re.compile(r"\[错误\] (.*?)\r?\n")
 
-CACHE = {"ready": False}
+CACHE = {"ready": False, "rev": 0}
 # 端口判活结果的短缓存：build() 里 8765/8060 各问一次，worker 又每 4 秒一轮，
 # 同一秒内的重复查询没必要重走一遍连接表/子进程。
 _ALIVE_CACHE = {}
+# 只读快照版本与 SSE 订阅。rev 只在进程内单调递增，不持久化、不跨进程同步。
+EVENT_SSE_PATH = "/api/v1/events"
+EVENT_QUEUE_MAX = 64
+EVENT_HEARTBEAT_SEC = 15.0
+_EVENT_REV = 0
+_EVENT_LOCK = threading.RLock()
+_EVENT_SUBS = set()
+_EVENT_SUB_LOCK = threading.Lock()
+_TEXT_CACHE = {}             # path -> (mtime_ns, size, normalized_text)
+_JSON_CACHE = {}             # path -> (mtime_ns, size, parsed)
+_STATIC_CACHE = {}           # (path, mtime_ns, size, nav) -> bytes
+_BUILD_LOCK = threading.RLock()
+_PANEL_STOP = threading.Event()
+_LAST_BUILD_TS = 0.0
+_LAST_ACCESS = time.time()
+_WB_GET_CACHE = {"t": 0.0, "sig": None, "data": None}
+_WB_EVENT_SIG = None
+_WB_EVENT_LOCK = threading.Lock()
+WRONGBOOK_MODE_ENV = "OCS_PANEL_WRONGBOOK_MODE"
+WRONGBOOK_CMD_TIMEOUT = 5.0
+WRONGBOOK_CMD_LOG = os.path.join(ROOT, "wrongbook_cmd.log")
+WRONGBOOK_STAMP_SUFFIX = ".stamp"
+_WB_CMD_LOCK = threading.Lock()
+_WB_CMD_LOG_LOCK = threading.Lock()
+_WB_CMD_STATS = {"total": 0, "failed": 0, "direct_fallbacks": 0,
+                 "last_failed_at": None, "last_failed_kind": None}
 
 # 统一导航：注入到四个页面底部右侧，点一下就直接切页面，不用记三个网址。
 # 用独立 id 与内联样式，避免和各页面自己的 CSS 打架。
@@ -147,17 +418,36 @@ def clean_q(text):
     return t
 
 
-def read_text(path):
-    if not os.path.exists(path):
-        return ""
+def _file_sig(path):
     try:
-        t = io.open(path, encoding="utf-8", errors="ignore").read()
+        st = os.stat(path)
+    except OSError:
+        return None
+    return (st.st_mtime_ns, st.st_size)
+
+
+def read_text(path):
+    sig = _file_sig(path)
+    if sig is None:
+        _TEXT_CACHE.pop(path, None)
+        return ""
+    hit = _TEXT_CACHE.get(path)
+    if hit is not None and hit[0] == sig:
+        return hit[1]
+    try:
+        with io.open(path, encoding="utf-8", errors="ignore") as fh:
+            t = fh.read()
     except Exception:
         return ""
     # Windows 文本模式写日志落的是 CRLF，而本文件的正则全按 \n 写。
     # 不归一的话整份日志一个块都匹配不到：统计（读持久计数器）有数，
     # 流水列表却是 0 条。统一成 \n 后再解析。
-    return t.replace("\r\n", "\n").replace("\r", "\n")
+    t = t.replace("\r\n", "\n").replace("\r", "\n")
+    _TEXT_CACHE[path] = (sig, t)
+    if len(_TEXT_CACHE) > 128:
+        _TEXT_CACHE.clear()
+        _TEXT_CACHE[path] = (sig, t)
+    return t
 
 
 def port_alive(port):
@@ -649,7 +939,7 @@ def build_vendors():
 TEST_STATUS = os.path.join(TEST_ROOT, "运行状态.json")
 _ENV = {"t": 0.0, "d": None}
 def _list_test_procs():
-    """扫进程命令行，只留脚本路径落在 测试\ 下的 python 进程。psutil 不可用时返回空。
+    r"""扫进程命令行，只留脚本路径落在 测试\ 下的 python 进程。psutil 不可用时返回空。
 
     只对「路径确实落在 测试\ 下」的进程再取 create_time / memory_info：
     这两个字段要对每个进程各问一次内核，370 个进程就要 1.9 秒，而真正命中的
@@ -695,7 +985,7 @@ def _list_test_procs():
 
 
 def scan_env():
-    """测试实例环境：现查现算，不写死任何测试名或时长。
+    r"""测试实例环境：现查现算，不写死任何测试名或时长。
 
     - 8766 测试实例：端口、PID、内存，每次 build 都查
     - 活动测试进程：扫 python 进程，命令行脚本路径落在 测试\ 下的才算（每 60 秒扫一次）
@@ -731,11 +1021,23 @@ def scan_env():
 
 
 def _read_json(path):
+    sig = _file_sig(path)
+    if sig is None:
+        _JSON_CACHE.pop(path, None)
+        return None
+    hit = _JSON_CACHE.get(path)
+    if hit is not None and hit[0] == sig:
+        return hit[1]
     try:
         with io.open(path, encoding="utf-8") as f:
-            return json.load(f)
+            obj = json.load(f)
     except Exception:
         return None
+    _JSON_CACHE[path] = (sig, obj)
+    if len(_JSON_CACHE) > 64:
+        _JSON_CACHE.clear()
+        _JSON_CACHE[path] = (sig, obj)
+    return obj
 
 
 def _maybe_notify_batch_done(s, alive):
@@ -805,13 +1107,23 @@ def _ctrl_alive(c, key):
 
 
 def build():
+    global _LAST_BUILD_TS
+    with _BUILD_LOCK:
+        return _build_locked()
+
+
+def _build_locked():
+    global _LAST_BUILD_TS
     t0 = time.time()
     relay_up = port_alive(RELAY_PORT)
     tiku_up = port_alive(TIKU_PORT)
     relay_pid = pid_on_port(RELAY_PORT) if relay_up else None
     tiku_pid = pid_on_port(TIKU_PORT) if tiku_up else None
     snap = {
+        "ok": True,
         "ready": True,
+        "error": "",
+        "error_code": "",
         "now": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "today": datetime.date.today().isoformat(),
         "svc": {
@@ -831,6 +1143,8 @@ def build():
     }
     CACHE.clear()
     CACHE.update(snap)
+    _LAST_BUILD_TS = time.time()
+    _event_bump("snapshot")
     # 只在明显变慢时打一行：日志本来就多，正常的 100~300ms 不值得占位，
     # 但一旦又出现"某个判活/读日志走了 2 秒"的回归，这一行能直接指出时间点。
     cost = time.time() - t0
@@ -839,94 +1153,613 @@ def build():
               % (cost, relay_up, tiku_up))
 
 
-def worker():
-    while True:
+def _touch_access():
+    global _LAST_ACCESS
+    _LAST_ACCESS = time.time()
+
+
+def _event_payload(type_, rev):
+    """SSE 事件只暴露类型、版本号与时间，严禁携带题目/答案/token/日志正文。"""
+    return {"type": str(type_), "rev": int(rev), "at": time.time()}
+
+
+def _event_publish(type_, rev):
+    event = _event_payload(type_, rev)
+    with _EVENT_SUB_LOCK:
+        subs = list(_EVENT_SUBS)
+    for q in subs:
         try:
-            build()
-        except Exception as e:
+            q.put_nowait(event)
+        except queue.Full:
+            # 慢订阅不能阻塞构建/命令线程；丢弃本次通知，后续拉取快照兜底。
+            pass
+    return event
+
+
+def _event_bump(type_):
+    """递增进程内 rev，写回当前快照，并发布一条事件。"""
+    global _EVENT_REV
+    with _EVENT_LOCK:
+        _EVENT_REV += 1
+        rev = _EVENT_REV
+        CACHE["rev"] = rev
+        _event_publish(type_, rev)
+        return rev
+
+
+def _event_subscribe():
+    q = queue.Queue(maxsize=EVENT_QUEUE_MAX)
+    with _EVENT_LOCK:
+        with _EVENT_SUB_LOCK:
+            _EVENT_SUBS.add(q)
+            rev = _EVENT_REV
+            q.put_nowait(_event_payload("snapshot", rev))
+    return q
+
+
+def _event_unsubscribe(q):
+    """幂等注销；连接断开或服务停止后都不应残留订阅。"""
+    with _EVENT_SUB_LOCK:
+        _EVENT_SUBS.discard(q)
+
+
+def _event_wake_all():
+    """服务停止时唤醒阻塞在 queue.get(timeout=15) 的 SSE 处理器。"""
+    with _EVENT_SUB_LOCK:
+        subs = list(_EVENT_SUBS)
+    for q in subs:
+        try:
+            q.put_nowait(None)
+        except queue.Full:
+            pass
+
+
+def _event_write(handler, text):
+    try:
+        handler.wfile.write(text.encode("utf-8"))
+        handler.wfile.flush()
+        return True
+    except Exception:
+        return False
+
+
+def _event_stream(handler, subscription, stop_event=None, timeout=None):
+    """SSE 主循环：初始 snapshot 已在订阅时入队，超时则发心跳注释。"""
+    stop = _PANEL_STOP if stop_event is None else stop_event
+    wait = EVENT_HEARTBEAT_SEC if timeout is None else timeout
+    while not stop.is_set():
+        try:
+            event = subscription.get(timeout=wait)
+        except queue.Empty:
+            if not _event_write(handler, ": ping\n\n"):
+                break
+            continue
+        except Exception:
+            break
+        if event is None:
+            break
+        try:
+            payload = json.dumps(event, ensure_ascii=False, separators=(",", ":"))
+        except Exception:
+            continue
+        if not _event_write(handler, "data: " + payload + "\n\n"):
+            break
+
+
+def _ensure_fresh(max_age):
+    """访问时按需补一次快照；build 失败时保留上一次快照。"""
+    if CACHE.get("ready") and time.time() - _LAST_BUILD_TS <= max_age:
+        return
+    try:
+        build()
+    except Exception as e:
+        try:
             CACHE["error"] = "%s" % e
-        time.sleep(REFRESH_SEC)
+            CACHE["error_code"] = "snapshot_refresh_failed"
+        except Exception:
+            pass
+
+
+def worker():
+    global _LAST_ACCESS
+    while not _PANEL_STOP.is_set():
+        try:
+            _wrongbook_event_check()
+        except Exception:
+            pass
+        idle = time.time() - _LAST_ACCESS
+        if idle < IDLE_AFTER_SEC or not CACHE.get("ready"):
+            try:
+                build()
+            except Exception as e:
+                CACHE["error"] = "%s" % e
+                CACHE["error_code"] = "snapshot_refresh_failed"
+        _PANEL_STOP.wait(IDLE_REFRESH_SEC if idle >= IDLE_AFTER_SEC else REFRESH_SEC)
+
+
+def _security_log(reason, raw, *, result="deny", action="", origin=None, host=None,
+                  path=None, ip="", rate=0, session_mode=None):
+    """鉴权/静态拒绝审计；只记边界字段，不记 token、body 或题目内容。"""
+    try:
+        def clean(value, limit):
+            try:
+                text = str(value if value is not None else "")
+            except Exception:
+                text = ""
+            return text.encode("unicode_escape").decode("ascii", "replace").replace(" ", "_")[:limit]
+        shown_path = clean(raw if path is None else path, 300)
+        shown_origin = clean("none" if origin is None else origin, 300)
+        shown_host = clean("-" if host is None else host, 200)
+        shown_session = ("off" if _panel_no_session() else "on") if session_mode is None else session_mode
+        line = "%s [panel] rid=%s ip=%s host=%s origin=%s path=%s action=%s kind=%s result=%s rate=%d session=%s\n" % (
+            time.strftime("%Y-%m-%d %H:%M:%S"), secrets.token_hex(4), clean(ip, 64),
+            shown_host, shown_origin, shown_path, clean(action or "-", 120),
+            clean(reason, 60), result, int(bool(rate)), clean(shown_session, 16))
+        with open(SECURITY_LOG, "a", encoding="utf-8") as f:
+            f.write(line)
+    except Exception:
+        pass
+
+
+def _resolve_lib(raw):
+    """解析 /lib/ 后面的原始 URL；合法返回 (绝对路径, 类型)，否则 (None, 原因)。"""
+    value = raw
+    for _ in range(5):
+        nxt = urllib.parse.unquote(value)
+        if nxt == value:
+            break
+        value = nxt
+    else:
+        return None, "encoded"
+    if "%" in value:
+        return None, "encoded"
+    if not value or re.search(r"[\x00-\x1f\x7f]", value):
+        return None, "control"
+    if ".." in value or "\\" in value or value.startswith("/"):
+        return None, "traversal"
+    if re.match(r"^[A-Za-z]:", value) or ":" in value:
+        return None, "drive"
+    parts = value.split("/")
+    if any(p in ("", ".") for p in parts):
+        return None, "segment"
+    for part in parts:
+        if part != part.strip() or part.endswith("."):
+            return None, "segment"
+        if re.search(r'[<>"|?*#]', part):
+            return None, "character"
+        stem = part.split(".", 1)[0].upper()
+        if (stem in {"CON", "PRN", "AUX", "NUL"}
+                or re.match(r"^(COM|LPT)[1-9]$", stem)):
+            return None, "reserved"
+    ext = parts[-1].rsplit(".", 1)[-1].lower() if "." in parts[-1] else ""
+    if ext not in LIB_EXTS:
+        return None, "extension"
+    root = os.path.realpath(os.path.join(HERE, "lib"))
+    cand = os.path.realpath(os.path.join(root, *parts))
+    try:
+        root_n = os.path.normcase(root)
+        cand_n = os.path.normcase(cand)
+        if os.path.commonpath([root_n, cand_n]) != root_n:
+            return None, "outside"
+    except ValueError:
+        return None, "outside"
+    if not os.path.isfile(cand):
+        return None, "missing"
+    return cand, LIB_EXTS[ext]
+
+
+def _wrongbook_path():
+    if wrongbook is None:
+        return None
+    return os.environ.get("OCS_WRONGBOOK") or getattr(wrongbook, "DEFAULT_PATH", None)
+
+
+def _wrongbook_stamp(path):
+    """旁路失效戳：读不到时返回空串，现有 TTL+mtime/size 兜底继续生效。"""
+    if not path:
+        return ""
+    try:
+        with open(str(path) + WRONGBOOK_STAMP_SUFFIX, "r", encoding="utf-8") as fh:
+            return fh.read().strip()
+    except Exception:
+        return ""
+
+
+def _wrongbook_event_check(force=False, sig=None):
+    """观察错题本文件/旁路戳；只有签名变化（或命令完成强制）才发布事件。"""
+    global _WB_EVENT_SIG
+    if sig is None:
+        path = _wrongbook_path()
+        sig = (_file_sig(path) if path else None, _wrongbook_stamp(path))
+    with _WB_EVENT_LOCK:
+        old = _WB_EVENT_SIG
+        if not force:
+            if old is None:
+                _WB_EVENT_SIG = sig
+                return False
+            if old == sig:
+                return False
+        _WB_EVENT_SIG = sig
+    _event_bump("wrongbook")
+    return True
+
+
+def _invalidate_wrongbook_cache():
+    _WB_GET_CACHE.update({"t": 0.0, "sig": None, "data": None})
+
+
+def _wrongbook_mode():
+    """仅精确的 command 启用命令模式；空值/非法值/大小写或空格不符都落回 direct。"""
+    return "command" if os.environ.get(WRONGBOOK_MODE_ENV) == "command" else "direct"
+
+
+def _read_relay_token():
+    tok = (os.environ.get("OCS_RELAY_TOKEN") or "").strip()
+    if tok:
+        return tok
+    for d in (ROOT, os.path.join(BASE, "程序"), os.path.join(BASE, "src"), BASE):
+        try:
+            with open(os.path.join(d, ".relay.token"), "r", encoding="utf-8") as f:
+                value = f.read().strip()
+            if value:
+                return value
+        except Exception:
+            continue
+    return ""
+
+
+def _wrongbook_cmd_note(ok, direct=False, kind=""):
+    with _WB_CMD_LOCK:
+        _WB_CMD_STATS["total"] += 1
+        if not ok:
+            _WB_CMD_STATS["failed"] += 1
+            _WB_CMD_STATS["last_failed_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+            _WB_CMD_STATS["last_failed_kind"] = str(kind or "error")[:40]
+        if direct:
+            _WB_CMD_STATS["direct_fallbacks"] += 1
+
+
+def _wrongbook_cmd_snapshot():
+    with _WB_CMD_LOCK:
+        data = dict(_WB_CMD_STATS)
+    data["mode"] = _wrongbook_mode()
+    return data
+
+
+def _log_wrongbook_command(action, ok, started, kind):
+    """只记动作、结果、耗时、错误类别，不记录任何题干/答案正文。"""
+    try:
+        record = {
+            "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "src": "panel",
+            "action": str(action)[:32],
+            "result": "ok" if ok else "error",
+            "ok": bool(ok),
+            "ms": round((time.perf_counter() - started) * 1000.0, 1),
+            "error": str(kind or ("ok" if ok else "error"))[:40],
+        }
+        line = json.dumps(record, ensure_ascii=False)
+        with _WB_CMD_LOG_LOCK:
+            with open(WRONGBOOK_CMD_LOG, "a", encoding="utf-8") as f:
+                f.write(line + "\n")
+    except Exception:
+        pass
+
+
+def _wrongbook_direct_result(p, payload):
+    """旧直写路径原样保留：direct 模式下仍由 panel 进程自己写错题本。"""
+    fid = payload.get("id")
+    ok, err, key, wrote = False, None, None, False
+    if wrongbook is None:
+        err = "错题本模块未加载"
+    if wrongbook is not None:
+        try:
+            book = wrongbook.WrongBook()
+            if p.endswith("/undo"):
+                r = book.undo_last()
+                ok, err = bool(r.get("ok")), r.get("error")
+            elif not fid:
+                err = "缺少 id"
+            elif p.endswith("/fix"):
+                r = book.fix(fid, payload.get("answer"), ans_text=payload.get("ans_text"))
+                ok, err, key = bool(r.get("ok")), r.get("error"), r.get("key")
+                wrote = bool(r.get("memory_written"))
+            elif p.endswith("/dismiss"):
+                ok = book.dismiss(fid, note=payload.get("note") or "") is not None
+            elif p.endswith("/restart"):
+                ok = book.restart(fid) is not None
+            elif p.endswith("/grade"):
+                ok = book.review(fid, bool(payload.get("success"))) is not None
+            elif p.endswith("/review"):
+                ok = book.mark_reviewed(fid) is not None
+            else:
+                ok = book.remove(fid)
+        except Exception as e:
+            ok, err = False, "%s: %s" % (type(e).__name__, str(e)[:120])
+    return ok, err, key, wrote
+
+
+def _wrongbook_dispatch(action, payload):
+    """command 模式：转发给 relay 内部命令入口，失败时绝不退化成直写。"""
+    started = time.perf_counter()
+    ok, err, key, wrote, kind = False, None, None, False, "error"
+    token = _read_relay_token()
+    if not token:
+        err, kind = "无法读取主服务控制 token，无法修改错题本，请先启动主服务", "no_token"
+    else:
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        req = urllib.request.Request(
+            "http://127.0.0.1:%d/_internal/wrongbook/%s" % (RELAY_PORT, action),
+            data=body, method="POST",
+            headers={"Content-Type": "application/json", "X-OCS-Token": token})
+        try:
+            with urllib.request.urlopen(req, timeout=WRONGBOOK_CMD_TIMEOUT) as resp:
+                status = getattr(resp, "status", 200)
+                raw = resp.read()
+            if status != 200:
+                err, kind = "主服务返回错误（HTTP %s），错题本未修改" % status, "http"
+            else:
+                try:
+                    obj = json.loads(raw.decode("utf-8"))
+                except Exception:
+                    obj = None
+                if not isinstance(obj, dict) or "ok" not in obj:
+                    err, kind = "主服务返回了无法识别的结果，错题本未修改", "bad_json"
+                else:
+                    ok = bool(obj.get("ok"))
+                    key = obj.get("key")
+                    wrote = bool(obj.get("memory_written"))
+                    if ok:
+                        err, kind = None, "ok"
+                    else:
+                        err = "主服务未能修改错题本：%s" % (obj.get("error") or "未知错误")
+                        kind = "business"
+        except urllib.error.HTTPError as e:
+            err = "主服务返回错误（HTTP %s），错题本未修改" % e.code
+            kind = "http"
+            try:
+                e.close()
+            except Exception:
+                pass
+        except urllib.error.URLError as e:
+            if isinstance(getattr(e, "reason", None), TimeoutError):
+                err = "主服务响应超时，错题本未修改，请稍后重试"
+                kind = "timeout"
+            else:
+                err = "主服务未运行或无法连接，无法修改错题本，请先启动主服务"
+                kind = "unavailable"
+        except TimeoutError:
+            err, kind = "主服务响应超时，错题本未修改，请稍后重试", "timeout"
+        except OSError:
+            err = "主服务未运行或无法连接，无法修改错题本，请先启动主服务"
+            kind = "unavailable"
+        except Exception:
+            err, kind = "转发错题本命令失败，请检查主服务日志", "forward_error"
+    _wrongbook_cmd_note(ok, direct=False, kind=kind)
+    _log_wrongbook_command(action, ok, started, kind)
+    return ok, err, key, wrote
+
+
+def _wrongbook_payload():
+    """GET /api/wrongbook 的短 TTL 缓存；文件 mtime/size 变化立即失效。"""
+    now = time.time()
+    path = _wrongbook_path()
+    stamp = _wrongbook_stamp(path)
+    sig = (_file_sig(path) if path else None, stamp)
+    hit = _WB_GET_CACHE
+    try:
+        # relay/外部写者只更新旁路戳时，缓存签名会变；这是“旁路戳写入后”的通知点。
+        _wrongbook_event_check(sig=sig)
+    except Exception:
+        pass
+    if hit["data"] is not None and now - hit["t"] < WB_GET_TTL and hit["sig"] == sig:
+        return hit["data"]
+    items = []
+    stats = {"total": 0, "due": 0, "upcoming": 0, "mastered": 0}
+    last_action = None
+    error = ""
+    error_code = ""
+    if wrongbook is None:
+        error = "错题本模块未加载，无法读取错题本。"
+        error_code = "wrongbook_unavailable"
+    else:
+        try:
+            book = wrongbook.WrongBook()
+            items = book.all()
+            if not isinstance(items, list):
+                items = []
+            get_stats = book.stats()
+            if isinstance(get_stats, dict):
+                stats = get_stats
+            last_action = getattr(book, "_last_action", None)
+        except Exception:
+            items = []
+            error = "错题本读取失败，请稍后重试。"
+            error_code = "wrongbook_read_failed"
+    data = {"ok": not error, "items": items, "stats": stats, "last_action": last_action,
+            "error": error, "error_code": error_code,
+            "memory_feedback": bool(wrongbook.memory_feedback_enabled())
+            if wrongbook is not None else False}
+    hit.update({"t": now, "sig": sig, "data": data, "stamp": stamp})
+    return data
 
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
-    def _file(self, name, ctype, nav=None):
-        path = os.path.join(HERE, name)
-        if not os.path.exists(path):
+    def _send_file(self, path, ctype, nav=None, csrf=None, cookie=None):
+        try:
+            st = os.stat(path)
+        except OSError:
             self.send_error(404)
             return
-        data = io.open(path, "rb").read()
-        if nav is not None:
-            # 在 </body> 前插导航；没有 body 收尾就追加到末尾
-            on = ['class="on"' if i == nav else "" for i in range(4)]
-            bar = NAV_TMPL % tuple(on)
-            text = data.decode("utf-8", "ignore")
-            if "</body>" in text:
-                text = text.replace("</body>", bar + "</body>", 1)
-            else:
-                text += bar
-            data = text.encode("utf-8")
+        if st.st_size > STATIC_MAX_BYTES:
+            self.send_error(413, "static file too large")
+            return
+        cacheable = csrf is None
+        key = (os.path.abspath(path), st.st_mtime_ns, st.st_size, nav) if cacheable else None
+        data = _STATIC_CACHE.get(key) if key is not None else None
+        if data is None and (nav is not None or st.st_size <= STATIC_CACHE_LIMIT):
+            try:
+                with io.open(path, "rb") as fh:
+                    data = fh.read()
+            except OSError:
+                self.send_error(404)
+                return
+            text = None
+            if nav is not None:
+                # 在 </body> 前插导航；没有 body 收尾就追加到末尾
+                on = ['class="on"' if i == nav else "" for i in range(4)]
+                bar = NAV_TMPL % tuple(on)
+                text = data.decode("utf-8", "ignore")
+                if "</body>" in text:
+                    text = text.replace("</body>", bar + "</body>", 1)
+                else:
+                    text += bar
+            if csrf is not None:
+                # CSRF 与当前会话绑定；含 CSRF 的 HTML 不跨会话进静态缓存。
+                if text is None:
+                    text = data.decode("utf-8", "ignore")
+                meta = '<meta name="csrf-token" content="%s">' % csrf
+                if "</head>" in text:
+                    text = text.replace("</head>", meta + "</head>", 1)
+                else:
+                    text = meta + text
+            if text is not None:
+                data = text.encode("utf-8")
+            if key is not None and len(data) <= STATIC_CACHE_LIMIT:
+                _STATIC_CACHE[key] = data
+                if len(_STATIC_CACHE) > 64:
+                    _STATIC_CACHE.clear()
+                    _STATIC_CACHE[key] = data
+        length = len(data) if data is not None else st.st_size
         self.send_response(200)
         self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Content-Length", str(length))
         self.send_header("Cache-Control", "no-store")
+        if cookie:
+            self.send_header("Set-Cookie", cookie)
         self.end_headers()
-        self.wfile.write(data)
+        if data is not None:
+            self.wfile.write(data)
+            return
+        try:
+            with io.open(path, "rb") as fh:
+                while True:
+                    chunk = fh.read(STATIC_CHUNK)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def _file(self, name, ctype, nav=None, csrf=None, cookie=None):
+        """固定 HTML 页面；name 只由本文件里的常量传入。"""
+        path = os.path.join(HERE, name)
+        if not os.path.isfile(path):
+            self.send_error(404)
+            return
+        self._send_file(path, ctype, nav, csrf=csrf, cookie=cookie)
+
+    def _page(self, name, ctype, nav):
+        """页面响应：默认签发/续用会话，并把该会话的 CSRF 注入 HTML。"""
+        csrf = None
+        cookie = None
+        if not _panel_no_session():
+            sid, sess, is_new = _panel_ensure_session(self.headers.get("Cookie"))
+            csrf = sess["csrf"]
+            if is_new:
+                cookie = _panel_session_cookie(sid)
+        self._file(name, ctype, nav=nav, csrf=csrf, cookie=cookie)
+
+    def _stream_events(self):
+        subscription = _event_subscribe()
+        # 流结束后不要复用这条连接；客户端断开/服务停止都要能及时回收线程。
+        self.close_connection = True
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Accel-Buffering", "no")
+            self.send_header("Connection", "keep-alive")
+            self.end_headers()
+            _event_stream(self, subscription)
+        finally:
+            _event_unsubscribe(subscription)
 
     def do_GET(self):
+        _touch_access()
         p = self.path.split("?")[0]
-        if p in ("/", "/index.html", "/console"):
-            self._file("console.html", "text/html; charset=utf-8", nav=0)
+        port = getattr(self.server, "server_port", PANEL_PORT)
+        if not _panel_host_ok(self.headers.get("Host"), port):
+            _security_log("host", "", origin=self.headers.get("Origin"), host=self.headers.get("Host"),
+                          path=p, ip=(self.client_address[0] if self.client_address else ""),
+                          action="read")
+            self.send_error(403)
+            return
+        if p == EVENT_SSE_PATH:
+            self._stream_events()
+        elif p in ("/", "/index.html", "/console"):
+            self._page("console.html", "text/html; charset=utf-8", 0)
         elif p in ("/show", "/show.html"):
-            self._file("show.html", "text/html; charset=utf-8", nav=1)
+            self._page("show.html", "text/html; charset=utf-8", 1)
         elif p in ("/3d", "/3d.html"):
-            self._file("show3d.html", "text/html; charset=utf-8", nav=2)
+            self._page("show3d.html", "text/html; charset=utf-8", 2)
         elif p in ("/wrongbook", "/wrongbook.html"):
-            self._file("wrongbook.html", "text/html; charset=utf-8", nav=3)
+            self._page("wrongbook.html", "text/html; charset=utf-8", 3)
         elif p.startswith("/lib/"):
-            # 允许子目录（models/*.glb），但挡掉目录穿越
-            rel = p[5:]
-            if ".." in rel or rel.startswith("/"):
-                self.send_error(403)
+            # 只允许 lib/ 白名单内的静态文件；所有拒绝都伪装成 404 并记安全日志
+            raw = p[5:]
+            path, info = _resolve_lib(raw)
+            if path is None:
+                _security_log("lib/" + info, raw)
+                self.send_error(404)
                 return
-            ext = rel.rsplit(".", 1)[-1].lower() if "." in rel else ""
-            ctype = {"js": "application/javascript; charset=utf-8",
-                     "glb": "model/gltf-binary",
-                     "gltf": "model/gltf+json",
-                     "png": "image/png",
-                     "jpg": "image/jpeg",
-                     "bin": "application/octet-stream"
-                     }.get(ext, "application/octet-stream")
-            self._file(os.path.join("lib", rel.replace("/", os.sep)), ctype)
-        elif p == "/api/status":
-            data = json.dumps(CACHE, ensure_ascii=False).encode("utf-8")
+            self._send_file(path, info)
+        elif p == "/api/version":
+            fp, file_count = _code_fingerprint_info()
+            payload = {"ok": True, "version": PANEL_VERSION, "fingerprint": fp,
+                       "pid": os.getpid(), "started_at": _PANEL_STARTED_AT,
+                       "files": file_count}
+            data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             self.wfile.write(data)
+        elif p == "/api/status":
+            _ensure_fresh(IDLE_REFRESH_SEC)
+            with _BUILD_LOCK:
+                snap = dict(CACHE)
+            if not snap.get("ready"):
+                status = 503
+                payload = {"ok": False, "ready": False,
+                           "error": snap.get("error") or "服务尚未就绪，请稍后重试",
+                           "error_code": snap.get("error_code") or "service_not_ready"}
+            else:
+                status = 200
+                payload = snap
+            payload = dict(payload)
+            try:
+                rev = int(payload.get("rev", _EVENT_REV))
+            except (TypeError, ValueError):
+                rev = _EVENT_REV
+            payload["rev"] = rev
+            payload["wrongbook_cmd"] = _wrongbook_cmd_snapshot()
+            data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-OCS-Rev", str(rev))
+            self.end_headers()
+            self.wfile.write(data)
         elif p == "/api/wrongbook":
-            items = []
-            stats = {"total": 0, "due": 0, "upcoming": 0, "mastered": 0}
-            last_action = None
-            if wrongbook is not None:
-                try:
-                    book = wrongbook.WrongBook()   # 每次从文件读，保证数据新鲜
-                    items = book.all()
-                    stats = book.stats()
-                    # 把「上一步」一并给出去：刷新页面后撤销条还能按剩余秒数重新亮起来
-                    last_action = getattr(book, "_last_action", None)
-                except Exception:
-                    items = []
-            data = json.dumps({"items": items, "stats": stats,
-                               "last_action": last_action,
-                               "memory_feedback": bool(wrongbook.memory_feedback_enabled())
-                               if wrongbook is not None else False},
-                              ensure_ascii=False).encode("utf-8")
-            self.send_response(200)
+            payload = _wrongbook_payload()
+            data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            self.send_response(200 if payload.get("ok") else 503)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
@@ -934,6 +1767,36 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(data)
         else:
             self.send_error(404)
+
+    def _post_error(self, code, message):
+        data = json.dumps({"ok": False, "error": message}, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _post_session_check(self, ip, origin, host, path):
+        """写命令会话/CSRF 门；不记录 Cookie、CSRF 或 body。"""
+        if _panel_no_session():
+            return True
+        sid = _panel_cookie_sid(self.headers.get("Cookie"))
+        sess = _panel_session_get(sid)
+        if sess is None:
+            _panel_auth_fail(ip)
+            _security_log("session", "", origin=origin, host=host, path=path, ip=ip,
+                          action="post")
+            self._post_error(401, PANEL_SESSION_ERROR)
+            return False
+        supplied = self.headers.get("X-CSRF-Token") or ""
+        if not supplied or not hmac.compare_digest(supplied, sess["csrf"]):
+            _panel_auth_fail(ip)
+            _security_log("csrf", "", origin=origin, host=host, path=path, ip=ip,
+                          action="post")
+            self._post_error(401, PANEL_SESSION_ERROR)
+            return False
+        return True
 
     def do_POST(self):
         """错题本动作（裁决队列语义）：
@@ -944,46 +1807,82 @@ class Handler(BaseHTTPRequestHandler):
         /api/wrongbook/grade    旧接口（回忆评分），保留兼容
         /api/wrongbook/review   旧接口（直接毕业），保留兼容
         /api/wrongbook/remove   删除
+        只接受同源 JSON POST：校验 Origin、Content-Type、长度上限与 JSON 结构。
         """
+        _touch_access()
         p = self.path.split("?")[0]
+        port = getattr(self.server, "server_port", PANEL_PORT)
+        ip = (self.client_address[0] if self.client_address else "")
+        host = self.headers.get("Host")
+        origin = self.headers.get("Origin")
+        if _panel_auth_limited(ip):
+            _security_log("rate", "", origin=origin, host=host, path=p, ip=ip,
+                          action="post", result="deny", rate=1)
+            self._post_error(429, "请求过于频繁，请稍后重试")
+            return
         allowed = ("/api/wrongbook/fix", "/api/wrongbook/dismiss", "/api/wrongbook/restart",
                    "/api/wrongbook/undo", "/api/wrongbook/grade", "/api/wrongbook/review",
                    "/api/wrongbook/remove")
         if p not in allowed:
             self.send_error(404)
             return
-        length = int(self.headers.get("Content-Length", 0) or 0)
+        if not _panel_host_ok(host, port):
+            _panel_auth_fail(ip)
+            _security_log("host", "", origin=origin, host=host, path=p, ip=ip, action="post")
+            self._post_error(403, "Host 必须是本机地址")
+            return
+        origin_kind = _panel_origin_kind(origin, port)
+        if origin_kind not in ("none", "loopback"):
+            _panel_auth_fail(ip)
+            _security_log(origin_kind, "", origin=origin, host=host, path=p, ip=ip,
+                          action="post", rate=1)
+            self._post_error(403, "跨源请求被拒绝")
+            return
+        ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        if ctype != "application/json":
+            _security_log("action", ctype, origin=origin, host=host, path=p, ip=ip,
+                          action="post", rate=1)
+            self._post_error(415, "Content-Type 必须是 application/json")
+            return
+        try:
+            length = int(self.headers.get("Content-Length", 0) or 0)
+        except (TypeError, ValueError):
+            length = -1
+        if length < 0:
+            _security_log("length", str(length), origin=origin, host=host, path=p, ip=ip,
+                          action="post", rate=1)
+            self._post_error(400, "Content-Length 非法")
+            return
+        if length > MAX_POST_BODY:
+            _security_log("length", str(length), origin=origin, host=host, path=p, ip=ip,
+                          action="post", rate=1)
+            self._post_error(413, "请求体过大（上限 %d 字节）" % MAX_POST_BODY)
+            return
         raw = self.rfile.read(length) if length else b""
         try:
-            payload = json.loads(raw.decode("utf-8")) if raw else {}
+            payload = json.loads(raw.decode("utf-8"))
         except Exception:
-            payload = {}
-        fid = payload.get("id")
-        ok, err, key, wrote = False, None, None, False
-        if wrongbook is not None:
-            try:
-                book = wrongbook.WrongBook()
-                if p.endswith("/undo"):
-                    r = book.undo_last()
-                    ok, err = bool(r.get("ok")), r.get("error")
-                elif not fid:
-                    err = "缺少 id"
-                elif p.endswith("/fix"):
-                    r = book.fix(fid, payload.get("answer"), ans_text=payload.get("ans_text"))
-                    ok, err, key = bool(r.get("ok")), r.get("error"), r.get("key")
-                    wrote = bool(r.get("memory_written"))
-                elif p.endswith("/dismiss"):
-                    ok = book.dismiss(fid, note=payload.get("note") or "") is not None
-                elif p.endswith("/restart"):
-                    ok = book.restart(fid) is not None
-                elif p.endswith("/grade"):
-                    ok = book.review(fid, bool(payload.get("success"))) is not None
-                elif p.endswith("/review"):
-                    ok = book.mark_reviewed(fid) is not None
-                else:
-                    ok = book.remove(fid)
-            except Exception as e:
-                ok, err = False, "%s: %s" % (type(e).__name__, str(e)[:120])
+            _security_log("json", "", origin=origin, host=host, path=p, ip=ip,
+                          action="post", rate=1)
+            self._post_error(400, "JSON 格式错误")
+            return
+        if not isinstance(payload, dict):
+            _security_log("json", "top-level", origin=origin, host=host, path=p, ip=ip,
+                          action="post", rate=1)
+            self._post_error(400, "JSON 顶层必须是对象")
+            return
+        if not self._post_session_check(ip, origin, host, p):
+            return
+        if _wrongbook_mode() == "command":
+            ok, err, key, wrote = _wrongbook_dispatch(p.rsplit("/", 1)[-1], payload)
+        else:
+            ok, err, key, wrote = _wrongbook_direct_result(p, payload)
+            _wrongbook_cmd_note(ok, direct=True, kind="direct")
+        _security_log("ok", "", origin=origin, host=host, path=p, ip=ip, action="post",
+                      result="allow")
+        _invalidate_wrongbook_cache()
+        # 命令完成即通知；成功的业务结果不在此判断，客户端收到后仍会拉快照核对。
+        _wrongbook_event_check(force=True)
         data = json.dumps({"ok": ok, "error": err, "key": key, "memory_written": wrote},
                           ensure_ascii=False).encode("utf-8")
         self.send_response(200)
@@ -1011,11 +1910,24 @@ def main():
         print("【已在运行】端口 %d 已有面板在监听。" % PANEL_PORT)
         raise SystemExit(0)
     build()
-    threading.Thread(target=worker, daemon=True).start()
+    _PANEL_STOP.clear()
+    worker_thread = threading.Thread(target=worker, name="ocs-panel-refresh", daemon=True)
+    worker_thread.start()
     srv = PanelHTTPServer(("127.0.0.1", PANEL_PORT), Handler)
     print("OCS 控制台已启动： http://127.0.0.1:%d/   （四个页面右下角可互跳）" % PANEL_PORT)
+    if _panel_no_session():
+        print("面板会话鉴权：已关闭（OCS_PANEL_NO_SESSION=1，回退 M4-a 兼容口径）。")
+    else:
+        print("面板会话鉴权：开启（Cookie %s；写命令必须带 X-CSRF-Token；会话 %d 秒）。" % (
+            PANEL_SESSION_COOKIE, _panel_session_ttl()))
     print("监控只读；错题本「订正答案」会写入本地记忆库（verify=人工判系统对）。按 Ctrl+C 停止。")
-    srv.serve_forever()
+    try:
+        srv.serve_forever()
+    finally:
+        _PANEL_STOP.set()
+        _event_wake_all()
+        worker_thread.join(timeout=1.5)
+        srv.server_close()
 
 
 if __name__ == "__main__":

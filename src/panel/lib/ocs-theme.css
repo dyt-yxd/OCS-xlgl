@@ -1,0 +1,108 @@
+/* ============================================================================
+   OCS 共享主题令牌（四页唯一色值来源）
+   1) 原始层：只放色值，四主题各一份；旧名仅作 abyss 的选择器别名。
+   2) 语义层：必须挂在 body 上，:root 拿不到 body[data-theme] 的原始色。
+   页面级组件覆盖仍留在各自的 HTML <style> 中，不放这里。
+   ============================================================================ */
+
+/* ---------- 1. 原始层 ---------- */
+body[data-theme="aurora"]{
+  --raw-bg:#070a10; --raw-surface:#0f1520; --raw-surface-2:#151d29;
+  --raw-line:#1e2834; --raw-line-2:#2b3746;
+  --raw-text:#edf1f7; --raw-text-dim:#8b96a8; --raw-text-faint:#7e8692;
+  --raw-accent:#3ca2dd; --raw-accent-2:#7783cf;
+  --raw-ok:#66cc90; --raw-bad:#cc6677; --raw-warn:#ccaa66;
+  --raw-d1:#66a2cc; --raw-d2:#9066cc; --raw-d3:#cc6699; --raw-d4:#cc8b66; --raw-d5:#66cc9c;
+  --raw-light:rgba(60,162,221,.10); --raw-shadow:0 1px 2px rgba(0,0,0,.28);
+  --raw-shadow-lg:0 24px 60px rgba(0,0,0,.55);
+}
+body[data-theme="porcelain"]{
+  --raw-bg:#f4f4ef; --raw-surface:#ffffff; --raw-surface-2:#fbfbf7;
+  --raw-line:#e3e3da; --raw-line-2:#cdcec2;
+  --raw-text:#14161a; --raw-text-dim:#5f6875; --raw-text-faint:#686e77;
+  --raw-accent:#186c91; --raw-accent-2:#6d44a7;
+  --raw-ok:#3caa6a; --raw-bad:#aa3c45; --raw-warn:#aa813c;
+  --raw-d1:#3c7caa; --raw-d2:#6a3caa; --raw-d3:#aa3c73; --raw-d4:#aa643c; --raw-d5:#339977;
+  --raw-light:rgba(24,108,145,.07); --raw-shadow:0 1px 2px rgba(18,22,30,.06);
+  --raw-shadow-lg:0 20px 50px rgba(18,22,30,.14);
+  /* porcelain 的 ok 绿比主文字浅，混得越多越浅；60% 才过 4.5 */
+  --ok-ink:color-mix(in srgb,var(--ok) 60%,var(--text));
+}
+body[data-theme="magma"]{
+  --raw-bg:#0d0705; --raw-surface:#160d09; --raw-surface-2:#1e120c;
+  --raw-line:#2a1a12; --raw-line-2:#3b251a;
+  --raw-text:#f5efea; --raw-text-dim:#a08d82; --raw-text-faint:#8b7d76;
+  --raw-accent:#e96e3a; --raw-accent-2:#deb554;
+  --raw-ok:#66cc90; --raw-bad:#cc6677; --raw-warn:#ccaa66;
+  --raw-d1:#66a2cc; --raw-d2:#9066cc; --raw-d3:#cc6699; --raw-d4:#cc8b66; --raw-d5:#66cc9c;
+  --raw-light:rgba(233,110,58,.10); --raw-shadow:0 1px 2px rgba(0,0,0,.34);
+  --raw-shadow-lg:0 24px 60px rgba(0,0,0,.6);
+}
+body[data-theme="abyss"], body[data-theme="midnight"]{
+  --raw-bg:#08090d; --raw-surface:#101319; --raw-surface-2:#171b23;
+  --raw-line:#232833; --raw-line-2:#333a49;
+  --raw-text:#e9ecf2; --raw-text-dim:#8b93a3; --raw-text-faint:#828a97;
+  --raw-accent:#7b93b8; --raw-accent-2:#9aa8c4;
+  --raw-ok:#66cc90; --raw-bad:#cc6677; --raw-warn:#ccaa66;
+  --raw-d1:#66a2cc; --raw-d2:#9066cc; --raw-d3:#cc6699; --raw-d4:#cc8b66; --raw-d5:#66cc9c;
+  --raw-light:rgba(123,147,184,.10); --raw-shadow:0 1px 2px rgba(0,0,0,.34);
+  --raw-shadow-lg:0 24px 60px rgba(0,0,0,.6);
+}
+
+/* 3D 页（show3d）专用：细线保持半透明描边。用 body 的 data-scene 标记隔离，
+   不改变其他页面的基准线色；色值仍只存在这个共享文件里。 */
+body[data-scene="3d"][data-theme="aurora"]{
+  --raw-line:rgba(60,162,221,.16); --raw-line-2:rgba(60,162,221,.34);
+}
+body[data-scene="3d"][data-theme="porcelain"]{
+  --raw-line:rgba(20,40,50,.10); --raw-line-2:rgba(20,40,50,.22);
+}
+body[data-scene="3d"][data-theme="magma"]{
+  --raw-line:rgba(233,110,58,.16); --raw-line-2:rgba(233,110,58,.34);
+}
+body[data-scene="3d"][data-theme="abyss"], body[data-scene="3d"][data-theme="midnight"]{
+  --raw-line:rgba(123,147,184,.16); --raw-line-2:rgba(123,147,184,.34);
+}
+
+/* ---------- 2. 语义层（挂 body，否则拿不到原始色） ---------- */
+body{
+  --bg:var(--raw-bg);
+  --surface:var(--raw-surface);
+  --surface-2:var(--raw-surface-2);
+  --line:var(--raw-line);
+  --line-strong:var(--raw-line-2);
+  --text:var(--raw-text);
+  --text-dim:var(--raw-text-dim);
+  --text-faint:var(--raw-text-faint);
+  --accent:var(--raw-accent);
+  --accent-2:var(--raw-accent-2);
+  --accent-soft:color-mix(in srgb,var(--raw-accent) 14%,transparent);
+  --ok:var(--raw-ok); --bad:var(--raw-bad); --warn:var(--raw-warn);
+  /* 语义色当文字用时按 72% 混主文字色；porcelain 例外见上方 --ok-ink 覆盖。 */
+  --ok-ink:color-mix(in srgb,var(--ok) 72%,var(--text));
+  --bad-ink:color-mix(in srgb,var(--bad) 72%,var(--text));
+  --warn-ink:color-mix(in srgb,var(--warn) 72%,var(--text));
+  --d1:var(--raw-d1); --d2:var(--raw-d2); --d3:var(--raw-d3); --d4:var(--raw-d4); --d5:var(--raw-d5);
+  /* 兼容别名：遗留规则继续可用，改色仍只需动原始层 */
+  --panel:var(--surface); --panel-2:var(--surface-2);
+  --stroke:var(--line); --stroke-2:var(--line-strong);
+  --txt:var(--text); --dim:var(--text-dim); --dim2:var(--text-faint);
+  --a1:var(--accent); --a2:var(--accent-2);
+  --c1:var(--d1); --c2:var(--d2); --c3:var(--d3); --c4:var(--d4); --c5:var(--d5);
+
+  /* ---------- 组件层补充令牌（UI/交互升级用，色值仍只溯源到原始层） ---------- */
+  /* 聚焦环：accent 半透明，只作外圈光圈，不替代边框 */
+  --focus-ring:color-mix(in srgb,var(--accent) 55%,transparent);
+  /* 可点卡片悬停抬升幅度 */
+  --card-lift:-2px;
+  /* 骨架屏底色与扫光 */
+  --skeleton:var(--surface-2);
+  --skeleton-shine:color-mix(in srgb,var(--text) 7%,transparent);
+  /* 输入框基准 */
+  --field-bg:var(--surface-2);
+  --field-border:var(--line);
+  /* 通知条（toast）基准，类型色由 ok/bad/warn/accent 提供 */
+  --toast-bg:var(--surface);
+  --toast-border:var(--line-strong);
+  --toast-ink:var(--text);
+}

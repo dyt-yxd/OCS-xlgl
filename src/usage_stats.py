@@ -32,6 +32,17 @@ def _blank():
     return {"date": _today(), "models": {}, "yanxi": {"calls": 0}}
 
 
+_READ_CACHE = {}
+
+
+def _sig(path):
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return (st.st_mtime_ns, st.st_size)
+
+
 def _load(path):
     try:
         with open(path, encoding="utf-8") as f:
@@ -43,11 +54,40 @@ def _load(path):
     return d
 
 
+def _load_cached(path):
+    sig = _sig(path)
+    hit = _READ_CACHE.get(path)
+    if hit is not None and hit[0] == sig:
+        return hit[1]
+    d = _load(path)
+    _READ_CACHE[path] = (sig, d)
+    if len(_READ_CACHE) > 64:
+        _READ_CACHE.clear()
+        _READ_CACHE[path] = (sig, d)
+    return d
+
+
+def _load_raw_cached(path):
+    sig = _sig(path)
+    hit = _READ_CACHE.get(path + "|raw")
+    if hit is not None and hit[0] == sig:
+        return hit[1]
+    try:
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+    except Exception:
+        return None
+    _READ_CACHE[path + "|raw"] = (sig, d)
+    return d
+
+
 def _save(path, data):
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=1)
     os.replace(tmp, path)
+    _READ_CACHE.pop(path, None)
+    _READ_CACHE.pop(path + "|raw", None)
 
 
 def record_model(model, usage, cost=None):
@@ -92,7 +132,7 @@ def _entry_cost(name, v):
 
 
 def today_summary():
-    d = _load(_path())
+    d = _load_cached(_path())
     models = d.get("models") or {}
     tok_in = sum(int(v.get("in") or 0) for v in models.values())
     tok_out = sum(int(v.get("out") or 0) for v in models.values())
@@ -125,10 +165,8 @@ def cost_since(day_str):
             day = fn[:-5]
             if day < since:
                 continue
-            try:
-                with open(os.path.join(DIR, fn), encoding="utf-8") as f:
-                    d = json.load(f)
-            except Exception:
+            d = _load_raw_cached(os.path.join(DIR, fn))
+            if not isinstance(d, dict):
                 continue
             for name, v in (d.get("models") or {}).items():
                 total += _entry_cost(name, v)
@@ -157,7 +195,7 @@ def _blank_group(g):
 
 def vendor_summary():
     """今日按厂商分组：每个厂商的调用数、token、费用，及组内各模型明细。"""
-    d = _load(_path())
+    d = _load_cached(_path())
     groups = {}
     for name, v in (d.get("models") or {}).items():
         g = vendor_of(name)
@@ -193,10 +231,8 @@ def vendor_cost_since(vendor, day_str):
             day = fn[:-5]
             if day < since:
                 continue
-            try:
-                with open(os.path.join(DIR, fn), encoding="utf-8") as f:
-                    d = json.load(f)
-            except Exception:
+            d = _load_raw_cached(os.path.join(DIR, fn))
+            if not isinstance(d, dict):
                 continue
             for name, v in (d.get("models") or {}).items():
                 if vendor_of(name) == vendor:

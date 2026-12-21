@@ -5,4 +5,8 @@ Pillow>=10.0.0
 # 需要时手动装：pip install sympy
 # sympy>=1.12
 
+# 可选：apprise 只用于 notify.py 发运维通知（QQ 邮箱等），不装不影响启动与答题，通知会返回 failed。
+# 需要时手动装：pip install apprise
+# apprise>=1.9
+
 # 说明：单元测试需要 pytest，不属于运行依赖，CI 中单独安装；本地可执行 pip install pytest。

@@ -8,17 +8,43 @@
 0 个或 ≥2 个匹配（选项等价/题干歧义）一律放弃交模型；sympy 未安装时本模块整体失效。
 """
 import re
+import threading
 
-try:
-    import sympy as sp
-    _X = sp.Symbol("x")
-    _Y = sp.Symbol("y")
-    _LOCALS = {"x": _X, "y": _Y, "E": sp.E, "exp": sp.exp, "pi": sp.pi}
-except Exception:      # 没装 sympy 或导入异常：本功能自动关闭
-    sp = None
-    _X = None
-    _Y = None
-    _LOCALS = None
+# 延迟导入 sympy，避免 import smart_relay 被符号库冷启动拖住；
+# 第一次真正需要求导/积分时才加载，失败一次后自动关闭本模块能力。
+sp = None
+_X = None
+_Y = None
+_LOCALS = None
+_SYMPY_ATTEMPTED = False
+_SYMPY_LOCK = threading.Lock()
+
+
+def _ensure_sympy():
+    global sp, _X, _Y, _LOCALS, _SYMPY_ATTEMPTED
+    if sp is not None:
+        return True
+    if _SYMPY_ATTEMPTED:
+        return False
+    with _SYMPY_LOCK:
+        if sp is not None:
+            return True
+        if _SYMPY_ATTEMPTED:
+            return False
+        _SYMPY_ATTEMPTED = True
+        try:
+            import sympy as _sp
+        except Exception:      # 没装 sympy 或导入异常：本功能自动关闭
+            sp = None
+            _X = None
+            _Y = None
+            _LOCALS = None
+            return False
+        sp = _sp
+        _X = sp.Symbol("x")
+        _Y = sp.Symbol("y")
+        _LOCALS = {"x": _X, "y": _Y, "E": sp.E, "exp": sp.exp, "pi": sp.pi}
+        return True
 
 
 def _norm(s):
@@ -126,7 +152,7 @@ def _tiebreak_integr(body, opts, hits):
 
 def antideriv_letter(content, options=None):
     """返回唯一匹配的选项字母；任何不确定情形返回 None（交模型）。"""
-    if sp is None:
+    if not _ensure_sympy():
         return None
     if "不定积分" not in content or "【单选题】" not in content:
         return None
@@ -159,7 +185,7 @@ def antideriv_letter(content, options=None):
 
 def deriv_letter(content, options=None):
     """对题干函数求导，逐选项符号等价匹配，唯一才出字母；0 或多个匹配放弃（交模型）。"""
-    if sp is None:
+    if not _ensure_sympy():
         return None
     if "【单选题】" not in content or not re.search(r"导数|f'|y'", content):
         return None
@@ -198,7 +224,7 @@ def deriv_letter(content, options=None):
 def partial_letter(content, options=None):
     """符号偏导/全微分单选：对题干 z=... 求偏导或全微分，逐选项符号等价匹配，唯一才出字母。
     偏导（∂z/∂x、∂z/∂y）结果是二元多项式；全微分 dz = z_x·dx + z_y·dy。0/多个匹配放弃。"""
-    if sp is None:
+    if not _ensure_sympy():
         return None
     if "【单选题】" not in content:
         return None

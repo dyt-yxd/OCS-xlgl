@@ -12,11 +12,12 @@ OCSDPAPI1 标记，读取侧自动识别；明文文件照常读并提示迁移�
 import base64
 import ctypes
 import os
+import secrets
 import sys
 
 # 本模块位于「答题系统」目录，与 smart_relay 同级，故 __file__ 所在目录即 BASE
 BASE = os.path.dirname(os.path.abspath(__file__))
-CRED_FILES = ("zhipu_key.txt", "yanxi_token.txt")
+CRED_FILES = ("zhipu_key.txt", "yanxi_token.txt", "deepseek_key.txt")
 MAGIC = "OCSDPAPI1"
 _IS_WINDOWS = (os.name == "nt")
 _WARNED = set()
@@ -137,13 +138,68 @@ def decrypt_bytes(raw):
     return dpapi_decrypt(ct), True
 
 
+def _atomic_write_bytes(path, payload):
+    """用带 pid/随机后缀的临时文件写盘，fsync 后原子替换，失败清掉临时文件。"""
+    path = os.path.abspath(path)
+    directory = os.path.dirname(path) or "."
+    tmp = os.path.join(
+        directory,
+        ".%s.%d.%s.tmp" % (os.path.basename(path), os.getpid(), secrets.token_hex(4)),
+    )
+    try:
+        with open(tmp, "wb") as f:
+            f.write(payload)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    finally:
+        try:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        except OSError:
+            pass
+
+
 def encrypt_write(path, text):
     """原子地写入 DPAPI 加密的凭证文件。"""
     payload = encrypt_bytes(str(text).encode("utf-8"))
-    tmp = path + ".tmp"
-    with open(tmp, "wb") as f:
-        f.write(payload)
-    os.replace(tmp, path)
+    _atomic_write_bytes(path, payload)
+
+
+def write_secret(path, text):
+    """按平台写凭证：Windows 用 DPAPI 密文，非 Windows 原子明文；写后回读校验。
+
+    返回值固定为 True；写入/加密/回读失败抛 CredentialError 或 OSError，由调用方
+    显示可读错误，绝不静默吞掉。
+    """
+    value = str(text).strip()
+    if not value:
+        raise CredentialError("凭证内容不能为空")
+    if _IS_WINDOWS:
+        payload = encrypt_bytes(value.encode("utf-8"))
+    else:
+        payload = value.encode("utf-8")
+    _atomic_write_bytes(path, payload)
+    try:
+        with open(path, "rb") as f:
+            data, _encrypted = decrypt_bytes(f.read())
+        got = data.decode("utf-8-sig").strip()
+    except Exception as e:
+        raise CredentialError("凭证写入后回读失败：%s" % e)
+    if got != value:
+        raise CredentialError("凭证写入后回读不一致：%s" % os.path.basename(path))
+    return True
+
+
+def remove_secret(path):
+    """删除凭证文件；本来就不存在也算成功。"""
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    return True
 
 
 def decrypt_read(path):

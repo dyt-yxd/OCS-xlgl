@@ -17,8 +17,6 @@ import os
 import re
 import sys
 
-from playwright.sync_api import sync_playwright
-
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 try:
@@ -62,6 +60,14 @@ def _extract_cash(page):
 
 
 def run(headless):
+    # playwright 只用于抓余额，是可选依赖：没装不影响主服务，其余功能照常启动。
+    try:
+        from playwright.sync_api import sync_playwright
+    except Exception as e:
+        print("缺少可选依赖 playwright，余额同步已跳过。"
+              "需要时安装：py -3.11 -m pip install playwright（并准备 msedge）")
+        print("原因：%s: %s" % (type(e).__name__, e))
+        return 4
     with sync_playwright() as p:
         ctx = p.chromium.launch_persistent_context(
             PROFILE, channel="msedge", headless=headless,

@@ -8,13 +8,14 @@ OCS 智能中转小管家
 - 只自动保存，不自动提交（由 OCS 端 upload=save 控制）
 """
 import json, os, queue, random, re, socket, sqlite3, signal, threading, itertools, urllib.request, time, datetime
-import hashlib
+import hashlib, hmac, secrets
+from urllib.parse import urlsplit
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from concurrent.futures import ThreadPoolExecutor
 from answer_map import to_letters, parse_options
 from math_utils import (is_math, build_cot, extract_final, extract_letter, clean_latex,
                         parse_question, is_code, build_code_choice_cot)
-from image_formula import restore
+from image_formula import restore, URL_RE
 # 凭证管理已抽到独立模块（2026-12-04）：函数名保持不变，文件内所有调用点零改动
 from credentials import load_zhipu_key, read_yanxi_token
 # 可插拔来源框架（2026-12-04）：注册表在本文件后部、各调用函数就绪后构建
@@ -30,6 +31,10 @@ try:
     import rules_config         # 规则外置加载器（可选，失败则只用内置默认表）
 except Exception:
     rules_config = None
+try:
+    import exam_strategy        # 第十二轮专项策略：反向选择/绝对化词/多选期望收益
+except Exception:
+    exam_strategy = None
 try:
     # 阅读原文回查（可选）：插件只发题干+选项，阅读题的原文靠本地题库补回来。
     # 缺题库文件时索引为空，lookup 恒返回 None，行为与没这个模块完全一致。
@@ -73,6 +78,16 @@ try:
     from ode_extra import ode_letter
 except Exception:
     ode_letter = None
+try:
+    # 第51轮：标准极限本地 sympy 求解（子进程硬超时，失败回退模型）
+    from limit_extra import solve_limit as _limit_solve
+except Exception:
+    _limit_solve = None
+try:
+    # 第52轮：高数 A（上）复习题型本地精算（独立常驻 worker，失败静默回退模型）
+    from review_math_extra import solve_review as _review_math_solve
+except Exception:
+    _review_math_solve = None
 from hard_code_eval import judge_verdict, hard_single_value
 from uni_engine import solve as uni_solve
 try:
@@ -217,8 +232,10 @@ def _mem_verify_by_stem(stem):
     if now - _MEM_VERIFY_CACHE["t"] > 60 or not m:
         try:
             conn = sqlite3.connect("file:%s?mode=ro" % answer_memory.DB_PATH, uri=True)
-            rows = conn.execute("SELECT stem, verify FROM mem WHERE IFNULL(dead,0)=0").fetchall()
-            conn.close()
+            try:
+                rows = conn.execute("SELECT stem, verify FROM mem WHERE IFNULL(dead,0)=0").fetchall()
+            finally:
+                conn.close()
             m = {}
             for s, v in rows:
                 if s:
@@ -237,8 +254,10 @@ def _mem_verify_text(stem, opts):
     try:
         key = answer_memory.fingerprint(stem, opts)[0]
         conn = sqlite3.connect("file:%s?mode=ro" % answer_memory.DB_PATH, uri=True)
-        row = conn.execute("SELECT verify FROM mem WHERE key=?", (key,)).fetchone()
-        conn.close()
+        try:
+            row = conn.execute("SELECT verify FROM mem WHERE key=?", (key,)).fetchone()
+        finally:
+            conn.close()
         if row:
             return row[0]
     except Exception:
@@ -327,8 +346,10 @@ def _bank_src2_map():
         p = os.path.join(BASE, "..", "题库", "tikuAdapter", "tiku.db")
         if os.path.isfile(p):
             conn = sqlite3.connect("file:%s?mode=ro" % p, uri=True)
-            rows = conn.execute("SELECT question, options, answer FROM tiku").fetchall()
-            conn.close()
+            try:
+                rows = conn.execute("SELECT question, options, answer FROM tiku").fetchall()
+            finally:
+                conn.close()
             for q, op, ans in rows:
                 try:
                     opts = json.loads(op or "[]")
@@ -450,14 +471,15 @@ _NOTIFY_EVENT = {"pool_exhausted": "pool_exhausted", "breaker_open": "breaker_op
 
 
 def _notify(event, **kw):
-    """发一条旁路通知。返回 True/False，永不抛。"""
+    """发一条旁路通知。返回 True（sent/queued）或 False，永不抛。"""
     try:
         import notify as _nt
         name = _NOTIFY_EVENT.get(event, event)
         fn = getattr(_nt, name, None) if name in _NOTIFY_EVENT.values() else None
-        if callable(fn):
-            return bool(fn(**kw))
-        return bool(_nt.notify(name, **kw))
+        result = fn(**kw) if callable(fn) else _nt.notify(name, **kw)
+        if isinstance(result, bool):
+            return result
+        return result in ("sent", "queued")
     except Exception:
         return False
 
@@ -734,17 +756,162 @@ PORT = int(os.environ.get("OCS_PORT", "8765"))
 # 只接 IPv4 字面量，不做域名解析、不引入 dual-stack —— 面板和 OCS 端都按 IPv4 连。
 BIND_HOST = "127.0.0.1"
 
+# 控制接口 token：/shutdown 等只认带 X-OCS-Token 的 POST；写在包内（*.token 已忽略），
+# 供安装向导/停止脚本读取；也可用 OCS_RELAY_TOKEN 显式覆盖。答题接口不要求 token。
+CONTROL_TOKEN_PATH = os.path.join(BASE, ".relay.token")
+CONTROL_TOKEN = os.environ.get("OCS_RELAY_TOKEN", "").strip()
+# CORS 显式白名单（逗号分隔）可追加到默认的本机/扩展来源；默认不发通配 *。
+EXTRA_CORS_ORIGINS = tuple(
+    o.strip().rstrip("/") for o in os.environ.get("OCS_RELAY_CORS_ORIGINS", "").split(",") if o.strip()
+)
+# 浏览器扩展来源先按显式 ID 白名单放行；默认空列表=拒绝所有扩展来源。
+# 过渡开关 OCS_RELAY_ALLOW_ALL_EXT=1 才恢复历史上的 blanket 放行（启动横幅与审计会标记）。
+RELAY_EXT_IDS_ENV = "OCS_RELAY_EXT_IDS"
+RELAY_ALLOW_ALL_EXT_ENV = "OCS_RELAY_ALLOW_ALL_EXT"
+_EXT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,127}$")
+
+
+def _extension_origin_id(origin):
+    """返回扩展 Origin 的 ID（chrome-extension://<id>/ 的 id），非扩展或畸形返回 None。"""
+    if not origin:
+        return None
+    try:
+        u = urlsplit(origin)
+    except ValueError:
+        return None
+    if (u.scheme or "").lower() not in ("chrome-extension", "moz-extension"):
+        return None
+    if u.username or u.password or u.port is not None:
+        return None
+    if u.path not in ("", "/") or u.query or u.fragment:
+        return None
+    eid = (u.hostname or "").lower()
+    if not eid or not _EXT_ID_RE.match(eid):
+        return None
+    return eid
+
+
+def _extension_allow_all():
+    return os.environ.get(RELAY_ALLOW_ALL_EXT_ENV, "").strip() == "1"
+
+
+def _extension_ids():
+    """解析 OCS_RELAY_EXT_IDS；空项/脏项跳过，不阻断启动。"""
+    out = set()
+    for item in os.environ.get(RELAY_EXT_IDS_ENV, "").split(","):
+        value = item.strip().lower()
+        if value and _EXT_ID_RE.match(value):
+            out.add(value)
+    return out
+
+
+def _origin_class(origin):
+    """鉴权审计用来源分类：none/loopback/extension/other/allowlist。"""
+    if not origin:
+        return "none"
+    if origin in EXTRA_CORS_ORIGINS:
+        return "allowlist"
+    if _extension_origin_id(origin) is not None:
+        return "extension"
+    try:
+        u = urlsplit(origin)
+    except ValueError:
+        return "other"
+    if u.scheme != "http" or u.path not in ("", "/"):
+        return "other"
+    host = (u.hostname or "").lower()
+    if host == "localhost":
+        host = "127.0.0.1"
+    return "loopback" if host in ("127.0.0.1", "::1") else "other"
+
+
+def _origin_allowed(origin):
+    """浏览器 Origin 白名单：无 Origin/本机回环/显式扩展 ID 白名单；默认不放行扩展。"""
+    if not origin:
+        return True
+    if origin in EXTRA_CORS_ORIGINS:
+        return True
+    if _extension_origin_id(origin) is not None:
+        if _extension_allow_all():
+            return True
+        return _extension_origin_id(origin) in _extension_ids()
+    try:
+        u = urlsplit(origin)
+    except ValueError:
+        return False
+    if u.scheme != "http" or u.path not in ("", "/"):
+        return False
+    host = (u.hostname or "").lower()
+    if host == "localhost":
+        host = "127.0.0.1"
+    # 保留历史上对任意本机端口的兼容（既有 CORS 测试/本地页面依赖此口径）。
+    return host in ("127.0.0.1", "::1")
+
+
+def _init_control_token():
+    """启动时生成/复用 token 并原子落盘；返回 token。"""
+    global CONTROL_TOKEN
+    if not CONTROL_TOKEN:
+        CONTROL_TOKEN = secrets.token_urlsafe(32)
+    try:
+        tmp = CONTROL_TOKEN_PATH + ".%d.%s.tmp" % (os.getpid(), secrets.token_hex(3))
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(CONTROL_TOKEN)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, CONTROL_TOKEN_PATH)
+    except Exception as e:
+        print("[警告] 控制 token 文件写入失败（关闭接口仍可用，但向导/停止脚本可能无法优雅停止）：", e)
+    return CONTROL_TOKEN
+
+
+def _token_ok(header_value):
+    tok = CONTROL_TOKEN or ""
+    return bool(tok) and bool(header_value) and hmac.compare_digest(str(header_value), tok)
+
 
 def _is_loopback(host):
     return host.startswith("127.") or host == "::1"
 
 
+def _internal_client_ok(host):
+    """内部命令只接受本机回环客户端（含 IPv4-mapped IPv6）。"""
+    return str(host or "") in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+
+
+def _host_allowed(host_header):
+    """Host 头必须指向本机回环；含任何空白/凭证/路径/非回环主机一律拒绝。"""
+    if not host_header:
+        return False
+    raw = str(host_header)
+    if not raw or raw != raw.strip() or any(ch.isspace() for ch in raw):
+        return False
+    value = raw
+    try:
+        u = urlsplit("//" + value)
+        if u.username or u.password or u.path not in ("", "/"):
+            return False
+        host = (u.hostname or "").lower()
+        if host == "localhost":
+            host = "127.0.0.1"
+        if host not in ("127.0.0.1", "::1"):
+            return False
+        u.port  # 触发端口解析校验
+        return True
+    except ValueError:
+        return False
+
+
 def _check_ipv4(text):
-    """--host 只收 IPv4 字面量：写错就立刻退出，别等到 bind 时抛一堆栈。"""
+    """--host 只收 IPv4 字面量，且只允许回环地址（#285 已定不对局域网开放）。
+
+    非回环绑定等于把无鉴权答题入口暴露给同网段设备，直接启动失败比事后靠防火墙兜底更稳。
+    """
     parts = str(text).split(".")
     if len(parts) != 4 or not all(p.isdigit() and 0 <= int(p) <= 255 for p in parts):
-        raise SystemExit("--host 只接受 IPv4 字面地址（如 127.0.0.1 / 0.0.0.0 / 192.168.1.10），收到：%r"
-                         % (text,))
+        raise SystemExit("--host 只接受 IPv4 字面地址（如 127.0.0.1），收到：%r" % (text,))
+    if not _is_loopback(str(text)):
+        raise SystemExit("--host 只允许回环地址（127.0.0.1）；非回环绑定已关闭，收到：%r" % (text,))
     return str(text)
 
 
@@ -774,22 +941,214 @@ def _lan_ips(bind):
             pass
     return ips
 _LOG_PREFIX = os.environ.get("OCS_LOG_PREFIX", "relay")
+WRONGBOOK_CMD_LOG = os.path.join(BASE, _LOG_PREFIX + "_wrongbook_cmd.log")
+_WB_CMD_LOCK = threading.Lock()
+_WB_CMD_LOG_LOCK = threading.Lock()
+_WB_CMD_STATS = {"total": 0, "failed": 0,
+                 "last_failed_at": None, "last_failed_kind": None}
+_INTERNAL_WRONGBOOK_ACTIONS = ("fix", "dismiss", "restart", "undo", "grade", "review", "remove")
+
 DEBUG_LOG = os.path.join(BASE, _LOG_PREFIX + "_debug.log")
 DEBUG_LOG_MAX = int(os.environ.get("OCS_DEBUG_MAX", str(2 * 1024 * 1024)))  # 调试日志单文件上限默认 2MB，超了滚成 .1，只留最近一份，避免无限长
 MAX_CONCURRENCY = 8  # 同时处理的题目上限；再多就排队，避免一拥而上触发免费模型限流
 DECIDE_SLOTS = threading.BoundedSemaphore(MAX_CONCURRENCY)
 AUDIT_LOG = os.path.join(BASE, _LOG_PREFIX + "_audit.log")
 AUDIT_LOG_MAX = int(os.environ.get("OCS_AUDIT_MAX", str(1024 * 1024)))   # 审计日志单文件上限默认 1MB
+
+
+def _env_int(name, default):
+    try:
+        return int(os.environ.get(name, str(default)))
+    except (TypeError, ValueError):
+        return default
+
+
+SECURITY_LOG = os.path.join(BASE, _LOG_PREFIX + "_security.log")
+SECURITY_LOG_MAX = max(1024, _env_int("OCS_SECURITY_MAX", AUDIT_LOG_MAX))
+AUTH_FAIL_WINDOW = max(1, _env_int("OCS_AUTH_FAIL_WINDOW", 60))
+AUTH_FAIL_LIMIT = max(1, _env_int("OCS_AUTH_FAIL_LIMIT", 10))
+_SECURITY_LOCK = threading.Lock()
+_AUTH_LIMITERS_LOCK = threading.Lock()
+
+
+class _AuthLimiter:
+    """单服务内存限频器：同一 IP 在窗口内鉴权失败达到阈值后暂时拒绝。"""
+
+    def __init__(self, window, limit):
+        self.window = float(window)
+        self.limit = int(limit)
+        self._lock = threading.Lock()
+        self._fails = {}
+
+    def blocked(self, ip):
+        now = time.monotonic()
+        key = str(ip or "")
+        with self._lock:
+            q = self._fails.get(key)
+            if not q:
+                return False
+            cutoff = now - self.window
+            q[:] = [t for t in q if t > cutoff]
+            if not q:
+                self._fails.pop(key, None)
+                return False
+            return len(q) >= self.limit
+
+    def fail(self, ip):
+        now = time.monotonic()
+        key = str(ip or "")
+        with self._lock:
+            q = self._fails.setdefault(key, [])
+            q[:] = [t for t in q if t > now - self.window]
+            q.append(now)
+            if len(self._fails) > 1024:
+                cutoff = now - self.window
+                for k in list(self._fails):
+                    if not self._fails[k] or self._fails[k][-1] <= cutoff:
+                        self._fails.pop(k, None)
+
+
+def _auth_limiter(server):
+    limiter = getattr(server, "_ocs_auth_limiter", None)
+    if limiter is None:
+        with _AUTH_LIMITERS_LOCK:
+            limiter = getattr(server, "_ocs_auth_limiter", None)
+            if limiter is None:
+                limiter = _AuthLimiter(AUTH_FAIL_WINDOW, AUTH_FAIL_LIMIT)
+                try:
+                    setattr(server, "_ocs_auth_limiter", limiter)
+                except Exception:
+                    pass
+    return limiter
+
+
 AUDIT_EVERY = 20              # 守卫每命中 20 次，后台抽查 1 次题库答案做对照
 _audit_q = queue.Queue(maxsize=100)
+_AUDIT_STOP = object()
+_MEMV_STOP = object()
+_AUDIT_THREAD = None
+_MEMV_THREAD = None
 _audit_seq = itertools.count()
 _audit_lock = threading.Lock()
-audit_stats = {"hit": 0, "sampled": 0, "diff": 0}
+audit_stats = {"hit": 0, "sampled": 0, "diff": 0, "queued": 0, "dropped": 0}
 # 记忆交叉验证：模型答案落"待复核"草稿后，后台用打乱选项顺序的免费 Flash 再答一次。
 # 两次指向同一个选项内容 → 转正（下次秒回）；指向不同内容 → 冻结待人工。
 # 关键：验的是"这一次"，不依赖这道题以后还会不会再出现。
 _memv_q = queue.Queue(maxsize=200)
-_memv_stats = {"queued": 0, "pass": 0, "fail": 0, "skip": 0}
+_memv_lock = threading.Lock()
+_memv_stats = {"queued": 0, "pass": 0, "fail": 0, "skip": 0, "dropped": 0}
+_QUEUE_WARN_SEC = float(os.environ.get("OCS_QUEUE_WARN_SEC", "60") or 60)
+_queue_warn_last = {}
+
+
+def _queue_drop_notice(name, size):
+    """队列满丢弃时的限频告警：默认同一队列每 60 秒最多打印一次。"""
+    now = time.time()
+    if now - _queue_warn_last.get(name, 0.0) < _QUEUE_WARN_SEC:
+        return
+    _queue_warn_last[name] = now
+    print("[队列] %s 队列已满（上限 %d），开始丢弃任务；请检查下游服务速度" % (name, size),
+          flush=True)
+
+
+def _notify_queue_snapshot():
+    """通知队列的只读快照；notify 是可选模块，缺失时返回空骨架并留一条日志。"""
+    try:
+        import notify as _nt
+        st = _nt.stats() or {}
+        keys = ("sent", "failed", "skipped", "deduped", "queued", "dropped")
+        return {
+            "depth": int(st.get("queue_depth", 0) or 0),
+            "maxsize": int(st.get("queue_max", 0) or 0),
+            "stats": {k: st.get(k, 0) for k in keys},
+        }
+    except Exception as e:
+        try:
+            debug_dump("队列 notify 快照不可用: %s: %s" % (type(e).__name__, e))
+        except Exception:
+            pass
+        return {"depth": 0, "maxsize": 0, "stats": {}}
+
+
+def queue_snapshot():
+    """暴露后台队列深度/上限/丢弃计数，供 /status 与排障脚本查询。"""
+    with _audit_lock:
+        a = dict(audit_stats)
+    with _memv_lock:
+        m = dict(_memv_stats)
+    return {
+        "audit": {"depth": _audit_q.qsize(), "maxsize": _audit_q.maxsize, "stats": a},
+        "memv": {"depth": _memv_q.qsize(), "maxsize": _memv_q.maxsize, "stats": m},
+        "notify": _notify_queue_snapshot(),
+    }
+
+
+def wrongbook_cmd_snapshot():
+    """内部错题本命令的累计计数（供 /status 查询）。"""
+    with _WB_CMD_LOCK:
+        return dict(_WB_CMD_STATS)
+
+
+def _wrongbook_cmd_note(failed=False, kind=""):
+    with _WB_CMD_LOCK:
+        _WB_CMD_STATS["total"] += 1
+        if failed:
+            _WB_CMD_STATS["failed"] += 1
+            _WB_CMD_STATS["last_failed_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+            _WB_CMD_STATS["last_failed_kind"] = str(kind or "error")[:40]
+
+
+def _wrongbook_cmd_log(action, ok, started, err_kind=""):
+    """只记动作/结果/耗时/错误类别，不记录题干、答案或笔记正文。"""
+    try:
+        record = {
+            "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "src": "relay",
+            "action": str(action)[:32],
+            "result": "ok" if ok else "error",
+            "ok": bool(ok),
+            "ms": round((time.perf_counter() - started) * 1000.0, 1),
+            "error": str(err_kind or ("ok" if ok else "error"))[:40],
+        }
+        line = json.dumps(record, ensure_ascii=False)
+        with _WB_CMD_LOG_LOCK:
+            with open(WRONGBOOK_CMD_LOG, "a", encoding="utf-8") as f:
+                f.write(line + "\n")
+    except Exception:
+        pass
+
+
+def _wrongbook_internal_result(action, payload):
+    """内部命令到 WrongBook 既有方法的协议转换；不改变任何业务判定。"""
+    key, wrote, ok, err = None, False, False, None
+    if wrongbook is None:
+        err = "错题本模块未加载"
+    else:
+        try:
+            book = wrongbook.WrongBook()
+            fid = payload.get("id")
+            if action == "undo":
+                r = book.undo_last()
+                ok, err = bool(r.get("ok")), r.get("error")
+            elif not fid:
+                err = "缺少 id"
+            elif action == "fix":
+                r = book.fix(fid, payload.get("answer"), ans_text=payload.get("ans_text"))
+                ok, err, key = bool(r.get("ok")), r.get("error"), r.get("key")
+                wrote = bool(r.get("memory_written"))
+            elif action == "dismiss":
+                ok = book.dismiss(fid, note=payload.get("note") or "") is not None
+            elif action == "restart":
+                ok = book.restart(fid) is not None
+            elif action == "grade":
+                ok = book.review(fid, bool(payload.get("success"))) is not None
+            elif action == "review":
+                ok = book.mark_reviewed(fid) is not None
+            elif action == "remove":
+                ok = bool(book.remove(fid))
+        except Exception as e:
+            ok, err = False, "%s: %s" % (type(e).__name__, str(e)[:120])
+    return {"ok": ok, "error": err, "key": key, "memory_written": wrote}
 # 交叉复验默认关闭：现在的策略是"等题目第二次出现"（用重复当筛子），
 # 一次性题目不给它多花一次调用。真要开，设 OCS_MEM_CROSS=1。
 MEM_CROSS = os.environ.get("OCS_MEM_CROSS", "0") == "1"
@@ -866,9 +1225,16 @@ def audit_hit(content, answer, source, tiku_only=False):
         every = 200 if tiku_only else AUDIT_EVERY   # 记忆命中量大，抽稀一点，别把题库服务打满
         if n % every != 0:
             return
-        _audit_q.put_nowait((content, str(answer), source, bool(tiku_only)))
+        try:
+            _audit_q.put_nowait((content, str(answer), source, bool(tiku_only)))
+        except queue.Full:
+            with _audit_lock:
+                audit_stats["dropped"] += 1
+            _queue_drop_notice("audit", _audit_q.maxsize)
+            return
         with _audit_lock:
             audit_stats["sampled"] += 1
+            audit_stats["queued"] += 1
     except Exception:
         pass
 
@@ -876,7 +1242,10 @@ def audit_hit(content, answer, source, tiku_only=False):
 def _audit_worker():
     while True:
         try:
-            content, answer, source, tiku_only = _audit_q.get()
+            item = _audit_q.get()
+            if item is _AUDIT_STOP:
+                return
+            content, answer, source, tiku_only = item
             tiku_ans = ""
             ref = "题库"
             try:
@@ -938,16 +1307,25 @@ def _schedule_mem_verify(key, stem, opts, answer, qtype_hint):
     """把新写的草稿丢进后台队列，立刻独立复验一次；队列满就放弃（绝不阻塞答题）。"""
     try:
         _memv_q.put_nowait((key, stem, list(opts or []), str(answer), str(qtype_hint or "")))
-        _memv_stats["queued"] += 1
+    except queue.Full:
+        with _memv_lock:
+            _memv_stats["dropped"] += 1
+        _queue_drop_notice("memv", _memv_q.maxsize)
+        return
     except Exception:
-        pass
+        return
+    with _memv_lock:
+        _memv_stats["queued"] += 1
 
 
 def _memv_worker():
     """交叉验证后台线程：打乱选项重问一次，答案内容对得上才放行。"""
     while True:
         try:
-            key, stem, opts, answer, qhint = _memv_q.get()
+            item = _memv_q.get()
+            if item is _MEMV_STOP:
+                return
+            key, stem, opts, answer, qhint = item
             if answer_memory is None:
                 continue
             info = answer_memory.pending_info(key)
@@ -1032,10 +1410,36 @@ def _on_signal(signum, frame):
     threading.Thread(target=_request_shutdown, args=("信号%d" % signum,), daemon=True).start()
 
 
+def _stop_bg_workers(timeout=1.5):
+    """给审计/复验队列排哨兵并有限等待；超时只记录，不能拖住退出。"""
+    for name, q, thread, sentinel in (
+            ("audit", _audit_q, _AUDIT_THREAD, _AUDIT_STOP),
+            ("memv", _memv_q, _MEMV_THREAD, _MEMV_STOP)):
+        if thread is None or not thread.is_alive():
+            continue
+        try:
+            q.put_nowait(sentinel)
+        except queue.Full:
+            try:
+                q.put(sentinel, timeout=0.1)
+            except queue.Full:
+                pass
+        thread.join(timeout=timeout)
+        if thread.is_alive():
+            print("[关闭] %s 队列线程未在 %.1fs 内退出，剩余任务随进程退出丢弃" %
+                  (name, timeout), flush=True)
+
+
 def _final_flush():
-    """serve_forever 已退出：给在飞请求一点收尾时间，打印摘要。
+    """serve_forever 已退出：给在飞请求一点收尾时间，停后台线程，打印摘要。
     记忆库是短连接且逐条 commit，这里不需要额外 flush。"""
     time.sleep(0.6)  # ThreadingHTTPServer 的请求线程是 daemon，主线程退出即硬断，先让它们收尾
+    _stop_bg_workers()
+    try:
+        import notify as _notify
+        _notify.shutdown(timeout=1.5)
+    except Exception as e:
+        print("[关闭] 通知 worker 收尾跳过:", e, flush=True)
     try:
         if answer_memory is not None:
             st = answer_memory.stats()
@@ -2583,11 +2987,134 @@ def _provider_answer(name, content, ctx=None):
     return provider.answer(content, ctx)
 
 
-def decide(content, qtype):
+def _strategy_answer(content):
+    """第十二轮专项策略前置入口：反向选择题/绝对化词判断/多选期望收益。
+
+    只在本地规则有明确结论时返回结果；并把题库命中结论一并交给策略层，
+    冲突时保留两条结论并标低置信（不静默二选一）。多选按既有口径不查题库。
+    """
+    if exam_strategy is None:
+        return None
+    try:
+        stem, opts = _extract_options(content)
+    except Exception:
+        return None
+    if "【判断题】" in content:
+        qtype = "judgement"
+    elif "【多选题】" in content:
+        qtype = "multiple"
+    elif "【单选题】" in content:
+        qtype = "single"
+    elif len(opts) == 2 and [str(o).strip() for o in opts] == ["对", "错"]:
+        qtype = "judgement"
+    else:
+        qtype = "single"
+    try:
+        res = exam_strategy.solve(stem, opts, qtype=qtype, bank_answer=None)
+    except Exception as e:
+        print("[专项策略] 计算异常，交回原链路:", e)
+        return None
+    if res is None:
+        return None
+    bank_ans = None
+    if qtype != "multiple":
+        try:
+            bank_ans = _provider_answer("local_bank", content)
+        except Exception:
+            bank_ans = None
+        if not bank_ans:
+            try:
+                bank_ans = _provider_answer("tiku", content)
+            except Exception:
+                bank_ans = None
+        if bank_ans and qtype == "judgement":
+            bank_ans = _normalize_judge(bank_ans) or bank_ans
+        elif bank_ans and qtype == "single":
+            _m = re.match(r"\s*([A-Ha-h])", str(bank_ans))
+            if _m:
+                bank_ans = _m.group(1).upper()
+    try:
+        res = exam_strategy.attach_bank_answer(res, bank_ans)
+    except Exception:
+        pass
+    return res
+
+
+def restore_images_for_request(content):
+    """请求入口统一做图片公式还原：返回 (还原后文本, 图片总数, 成功数)。"""
+    urls = list(dict.fromkeys(URL_RE.findall(content)))
+    total = len(urls)
+    if not total:
+        return content, 0, 0
+    out, ok = restore(content)
+    return out, total, ok
+
+
+_EXAMPLE_QUOTE_TRANS = str.maketrans({
+    "“": '"', "”": '"', "‘": "'", "’": "'",
+    "「": '"', "」": '"', "『": '"', "』": '"',
+})
+_EXAMPLE_QUOTED_RE = re.compile(
+    r"(?:如下输入|示例|例如)\s*[：:]?\s*"
+    r"(?P<quote>[“\"'‘「『])(?P<value>[^”\"'’」』\n]+)[”\"'’」』]"
+)
+_EXAMPLE_PLAIN_RE = re.compile(
+    r"(?:如下输入|示例|例如)\s*[：:]\s*"
+    r"(?P<value>[^\s，。；,;)）\]】“”\"'‘’「」『』]+)"
+)
+
+
+def extract_answer_examples(content):
+    """提取题干中明确标注为答题格式的示例串（如下输入/示例/例如）。
+
+    只认这些标记，题干里“若结果是…”之类的推导中间值不会被当成答案格式；
+    引号内原样返回，后续用 normalize_answer_example 做宽松比较。
+    """
+    text = str(content or "")
+    out = []
+    for match in _EXAMPLE_QUOTED_RE.finditer(text):
+        value = match.group("value").strip()
+        if value:
+            out.append(value)
+    for match in _EXAMPLE_PLAIN_RE.finditer(text):
+        value = match.group("value").strip()
+        if value:
+            out.append(value)
+    return list(dict.fromkeys(out))
+
+
+def normalize_answer_example(value):
+    """示例答案归一化：引号/空格/花括号/LaTeX 修饰与 \\frac 均折叠后比较。"""
+    text = str(value or "").strip().translate(_EXAMPLE_QUOTE_TRANS)
+    text = text.replace("\\dfrac", "\\frac").replace("\\tfrac", "\\frac")
+    text = re.sub(r"\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}", r"\1/\2", text)
+    text = re.sub(
+        r"\\(?:left|right|mathrm|text|operatorname|displaystyle|limits)\b", "", text)
+    text = re.sub(r"\\[,;:! ]", "", text)
+    text = text.replace("{", "").replace("}", "").replace("\\", "")
+    text = text.strip().strip("\"'")
+    text = re.sub(r"\s+", "", text)
+    return text.lower()
+
+
+def is_example_answer(answer, examples):
+    """答案归一化后是否与某个题干示例完全相等（不做包含匹配）。"""
+    normalized = normalize_answer_example(answer)
+    if not normalized:
+        return False
+    if isinstance(examples, str):
+        examples = [examples]
+    return any(normalized == normalize_answer_example(item) for item in (examples or []))
+
+
+def decide(content, qtype, img_meta=None):
     # 核心保证：无论从哪个入口调用，都先还原上游图片公式（已还原内容无 URL，幂等）
     content, n_img = restore(content)
     if n_img:
         print(f"[识图] 还原公式图片 {n_img} 张")
+    if img_meta and img_meta[0] > 0 and img_meta[1] == 0:
+        print("[识图] 图片全部未识别，拒绝盲答")
+        return "", "识图失败"
     # 全角→半角（空格/数字/字母）：中文输入法混入的全角字符会让本地解析失效
     content = normalize_width(content)
     # 前置本地硬算：答案唯一且能验算的题（算式/单位/百分数/变量/多空）先本地算完直接返回，
@@ -2635,6 +3162,42 @@ def decide(content, qtype):
             print(f"[大学引擎] 命中，答案 {_uans}")
             audit_hit(content, _uans, "大学引擎")
             return _uans, "大学引擎"
+
+    # 第51轮：明确含 \lim 的单一极限题，模型前先本地 sympy 精确计算；
+    # 子进程硬超时/解析不确定/两侧不等/结果不可靠时静默回退原链路（不增加模型调用）。
+    if _limit_solve is not None and "\\lim" in content:
+        _lp = _limit_solve(content, _extract_options(content)[1], content)
+        if _lp and _lp.get("ok"):
+            _la = str(_lp.get("answer") or "")
+            if _la:
+                _lms = int(_lp.get("elapsed_ms") or 0)
+                _lbrief = re.sub(r"\s+", " ", content.strip())[:80]
+                print(f"[本地极限] 命中：{_lbrief} => {_la}（耗时 {_lms / 1000:.2f}s）")
+                audit_hit(content, _la, "本地极限")
+                return _la, "本地极限"
+        elif _lp and _lp.get("reason") not in (None, "not_limit"):
+            _lms = int(_lp.get("elapsed_ms") or 0)
+            print(f"[本地极限] 未命中：{_lp.get('reason')}（耗时 {_lms / 1000:.2f}s）")
+
+    # 第52轮：高数 A（上）复习题型（连续区间/间断点/导数定义/实根/凑微分/
+    # 复合求导/已知积分求原函数/积分计算/参数方程求导/切线）。独立常驻 worker，
+    # 单题硬超时；结果不唯一或异常时静默回退题库/模型。
+    if _review_math_solve is not None:
+        try:
+            _rm = _review_math_solve(content, _extract_options(content)[1], content)
+        except Exception:
+            _rm = None
+        if _rm and _rm.get("ok"):
+            _ra = str(_rm.get("answer") or "")
+            if _ra:
+                _rms = int(_rm.get("elapsed_ms") or 0)
+                _rbrief = re.sub(r"\s+", " ", content.strip())[:80]
+                print(f"[本地高数] 命中：{_rbrief} => {_ra}（耗时 {_rms / 1000:.2f}s）")
+                audit_hit(content, _ra, "本地高数")
+                return _ra, "本地高数"
+        elif _rm and _rm.get("reason") not in (None, "not_math", "not_ready", "warming"):
+            _rms = int(_rm.get("elapsed_ms") or 0)
+            print(f"[本地高数] 未命中：{_rm.get('reason')}（耗时 {_rms / 1000:.2f}s）")
 
     _pre = None
     if "【判断题】" in content:
@@ -2745,6 +3308,14 @@ def decide(content, qtype):
         audit_hit(content, _pre, "本地算术")
         return _pre, "本地算术"
 
+    # 第十二轮专项策略（放在题库/模型之前）：反向选择题逐项判定、判断题绝对化词前置核查、
+    # 多选期望收益决策。只在本地规则有明确依据时出手；与题库冲突时标低置信并保留两条结论。
+    _strategy = _strategy_answer(content)
+    if _strategy is not None:
+        print("[专项策略] 命中(%s)，答案 %s" % (_strategy.get("source"), _strategy.get("answer")))
+        audit_hit(content, _strategy["answer"], "本地规则")
+        return _strategy["answer"], _strategy["source"]
+
     # 跨量纲伪问题（米→平方米、升→千克、小时→米）：两个单位都已知但物理量族不同、根本不可换算。
     # 模型识别不了会硬答，且双模型一致会把错误当高置信写进记忆，这里直接放弃：不抢答、不写记忆
     if incompatible_convert(_q0):
@@ -2814,8 +3385,11 @@ def decide(content, qtype):
                         len(_tiku_distinct_texts(content)) == 1):
                     override = _model_overrides_single_tiku(content, hit, options)
                     if override:
-                        print(f"[题库] 单源答案 {hit} 与双模型一致答案 {override} 冲突，改采模型")
-                        hit = override
+                        print(f"[题库] 单源答案 {hit} 与双模型一致答案 {override} 冲突，改采模型（来源=模型复核覆盖题库）")
+                        # 模型复核推翻题库后，来源不再算题库；清掉本题的单源 meta，
+                        # 避免被后续分支误当成“题库多源命中”，也避免污染下一题。
+                        _take_tiku_meta()
+                        return override, "模型复核覆盖题库"
                 print(f"[题库] 命中: {hit}")
                 hit = _unwrap_scalar(hit) or hit
                 # 判断题与模型路径保持一致：归一化成“对/错”，避免题库原文“正确/错误”直接外发
@@ -2834,7 +3408,12 @@ def decide(content, qtype):
     has_choice = bool(options) or is_single or is_multi
     code_choice = False
     # valid 按实际选项数动态收敛，不再写死 8 字母，超范围答案会被拦截
-    valid = {chr(ord("A") + i) for i in range(len(options))} if options else set("ABCDEFGH")
+    if options:
+        valid = {chr(ord("A") + i) for i in range(len(options))}
+    elif is_single or is_multi:
+        valid = set("ABCD")
+    else:
+        valid = set("ABCDEFGH")
     # 偏难代码本地确定性守卫：模型对这些题稳定答错（3 轮复现），本地能确定就不调用模型
     if is_judge:
         _qv = judge_verdict(parse_question(content)[0])
@@ -3005,6 +3584,38 @@ def decide(content, qtype):
             return _clean_code_answer(raw)
         return _clean_blank_answer(raw, content)
 
+    _example_values = extract_answer_examples(content)
+
+    def _guard_example_candidates(ax, af):
+        """填空题答案若照抄题干示例，带警示重问一次；仍照抄的候选作废。"""
+        if not _example_values or is_judge or is_multi or has_choice:
+            return ax, af
+        hit_x = ax is not None and is_example_answer(ax, _example_values)
+        hit_f = af is not None and is_example_answer(af, _example_values)
+        if not (hit_x or hit_f):
+            return ax, af
+        print(f"[示例守卫] 候选命中题干示例（FlashX={ax!r}, Flash={af!r}），带警示重问一次")
+        retry_prompt = prompt + "\n注意：题干里的“……”只是答案输入格式示例，不是本题答案，请独立计算后按该格式输出真实答案。"
+        rx, rf = _pair_call(retry_prompt)
+
+        def _retry(raw):
+            if _is_blank(raw):
+                return None
+            value = finalize(raw)
+            if _is_blank(value) or is_example_answer(value, _example_values):
+                return None
+            return value
+
+        nx, nf = _retry(rx), _retry(rf)
+        # 命中示例的一侧必须用重问结果（仍示例则为 None）；原本无输出的一侧
+        # 若重问给出了合法非示例答案也要补上；原本已有合法答案的一侧保持原值。
+        if hit_x or ax is None:
+            ax = nx
+        if hit_f or af is None:
+            af = nf
+        print(f"[示例守卫] 重问结果：FlashX={nx!r}, Flash={nf!r}；仍为示例的候选已作废")
+        return ax, af
+
     def compare_key(a):
         # 数学多空保留 # 分隔符，仅去空白；其余用 norm（去标点/分隔符）
         if math:
@@ -3050,33 +3661,16 @@ def decide(content, qtype):
         return ans
 
     # 单个模型失败时用另一个兜底；兜底结果仍为空/非法则当双失败，绝不返回 None
-    if raw_x is None and raw_f is None:
-        _ds = _deepseek_guard("双模型均无输出")
-        if _ds is not None:
-            return _ds, "DeepSeek兜底"
-        return "无法确定", "双模型均失败"
-    if raw_x is None:
-        ans = finalize(raw_f)
-        if _is_blank(ans):
-            _ds = _deepseek_guard("FlashX 无输出且 Flash 答案无效")
-            if _ds is not None:
-                return _ds, "DeepSeek兜底"
-            return "无法确定", "双模型均失败"
-        return ans, "Flash兜底"
-    if raw_f is None:
-        ans = finalize(raw_x)
-        if _is_blank(ans):
-            _ds = _deepseek_guard("Flash 无输出且 FlashX 答案无效")
-            if _ds is not None:
-                return _ds, "DeepSeek兜底"
-            return "无法确定", "双模型均失败"
-        return ans, "FlashX(Flash失败)"
-    ans_x, ans_f = finalize(raw_x), finalize(raw_f)
+    ans_x = None if _is_blank(raw_x) else finalize(raw_x)
+    ans_f = None if _is_blank(raw_f) else finalize(raw_f)
     # 清洗后仍无有效答案（如超范围字母）视为该模型失败
     if _is_blank(ans_x):
         ans_x = None
     if _is_blank(ans_f):
         ans_f = None
+    # 填空题答案不得照抄题干里的“如下输入/示例”串（Q8）。先统一收敛，再做守卫，
+    # 覆盖双模型一致、单模型兜底和复核投票之前的所有采用路径。
+    ans_x, ans_f = _guard_example_candidates(ans_x, ans_f)
     if ans_x is None and ans_f is None:
         _ds = _deepseek_guard("双模型答案均无效")
         if _ds is not None:
@@ -3168,44 +3762,256 @@ def decide(content, qtype):
         return _ds, "DeepSeek仲裁"
     return ans_x, "退回FlashX"
 
+def _audit_clean(value, limit=200):
+    """审计字段单行化/转义；不含 body/token，仅用于 Host/Origin/path 等边界字段。"""
+    try:
+        text = str(value if value is not None else "")
+    except Exception:
+        text = ""
+    return text.encode("unicode_escape").decode("ascii", "replace").replace(" ", "_")[:limit]
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
+
+    def _cors_origin(self):
+        origin = self.headers.get("Origin")
+        if origin and _origin_allowed(origin):
+            return origin
+        return None
 
     def _send(self, obj, code=200):
         data = json.dumps(obj, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Access-Control-Allow-Origin", "*")
+        origin = self._cors_origin()
+        if origin:
+            self.send_header("Access-Control-Allow-Origin", origin)
+        self.send_header("Vary", "Origin")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
 
+    def _client_ip(self):
+        try:
+            return str(self.client_address[0])
+        except Exception:
+            return ""
+
+    def _auth_audit(self, result, kind, action="", path=None, rate=0):
+        """写一条鉴权审计；绝不记录 token、请求体或题目内容。"""
+        try:
+            path = path if path is not None else (self.path or "/").split("?")[0]
+            origin = self.headers.get("Origin") or "none"
+            host = self.headers.get("Host") or "-"
+            rid = getattr(self, "_ocs_auth_rid", "")
+            if not rid:
+                rid = secrets.token_hex(4)
+                self._ocs_auth_rid = rid
+            line = "%s [relay] rid=%s ip=%s host=%s origin=%s path=%s action=%s kind=%s result=%s ext_policy=%s rate=%d\n" % (
+                time.strftime("%Y-%m-%d %H:%M:%S"), rid, _audit_clean(self._client_ip(), 64),
+                _audit_clean(host, 200), _audit_clean(origin, 300), _audit_clean(path, 300),
+                _audit_clean(action or "-", 120), _audit_clean(kind, 40), result,
+                "allow_all" if _extension_allow_all() else "allowlist", int(bool(rate)))
+            with _SECURITY_LOCK:
+                _rotate_write(SECURITY_LOG, SECURITY_LOG_MAX, line)
+        except Exception:
+            pass
+
+    def _rate_blocked(self):
+        try:
+            return _auth_limiter(self.server).blocked(self._client_ip())
+        except Exception:
+            return False
+
+    def _note_auth_fail(self):
+        try:
+            _auth_limiter(self.server).fail(self._client_ip())
+        except Exception:
+            pass
+
+    def _rate_deny(self, action="", path=None):
+        self._auth_audit("deny", "rate", action=action, path=path, rate=1)
+        self._send({"error": "请求过于频繁，请稍后重试"}, code=429)
+
+    def _deny_origin(self, action="", path=None):
+        origin = self.headers.get("Origin")
+        kind = "ext" if _extension_origin_id(origin) is not None else "origin"
+        self._note_auth_fail()
+        self._auth_audit("deny", kind, action=action, path=path)
+        self._send({"error": "跨源请求被拒绝"}, code=403)
+
+    def _internal_reject(self, action, started, code, message, kind):
+        if kind in ("client", "host", "token", "origin", "ext"):
+            self._note_auth_fail()
+        self._auth_audit("deny", kind, action=action)
+        _wrongbook_cmd_note(failed=True, kind=kind)
+        _wrongbook_cmd_log(action, False, started, kind)
+        self._send({"ok": False, "error": message, "key": None, "memory_written": False},
+                   code=code)
+
+    def _handle_internal_wrongbook(self, path):
+        """本机独占的错题本命令入口：校验通过后只做协议转换，再调用 WrongBook。"""
+        action = path.rsplit("/", 1)[-1]
+        started = time.perf_counter()
+        client = self.client_address[0] if self.client_address else ""
+        if not _internal_client_ok(client):
+            self._internal_reject(action, started, 403, "只允许本机回环客户端", "client")
+            return
+        if not _host_allowed(self.headers.get("Host")):
+            self._internal_reject(action, started, 403, "Host 必须是本机地址", "host")
+            return
+        if not _token_ok(self.headers.get("X-OCS-Token")):
+            self._internal_reject(action, started, 401, "缺少或错误的本机 token", "token")
+            return
+        if not _origin_allowed(self.headers.get("Origin")):
+            okind = "ext" if _extension_origin_id(self.headers.get("Origin")) is not None else "origin"
+            self._internal_reject(action, started, 403, "跨源请求被拒绝", okind)
+            return
+        if action not in _INTERNAL_WRONGBOOK_ACTIONS:
+            self._internal_reject(action, started, 404, "未知的内部错题本动作", "action")
+            return
+        try:
+            length = int(self.headers.get("Content-Length", 0) or 0)
+        except (TypeError, ValueError):
+            self._internal_reject(action, started, 400, "Content-Length 非法", "length")
+            return
+        if length < 0:
+            self._internal_reject(action, started, 400, "Content-Length 不能为负", "length")
+            return
+        if length > MAX_BODY:
+            remain = min(length, DRAIN_MAX)
+            try:
+                self.connection.settimeout(3.0)
+                while remain > 0:
+                    chunk = self.rfile.read(min(65536, remain))
+                    if not chunk:
+                        break
+                    remain -= len(chunk)
+            except Exception:
+                pass
+            self._internal_reject(action, started, 413, "请求体过大，上限 %d 字节" % MAX_BODY, "size")
+            return
+        self.connection.settimeout(10.0)
+        try:
+            raw = self.rfile.read(length) if length else b""
+            payload = json.loads(raw.decode("utf-8"))
+            if not isinstance(payload, dict):
+                raise ValueError("JSON 顶层必须是对象")
+        except Exception:
+            self._internal_reject(action, started, 400, "请求体不是合法的 JSON 对象", "json")
+            return
+        result = _wrongbook_internal_result(action, payload)
+        ok = bool(result.get("ok"))
+        _wrongbook_cmd_note(failed=not ok, kind="business" if not ok else "")
+        _wrongbook_cmd_log(action, ok, started, "ok" if ok else "business")
+        self._auth_audit("allow", "ok" if ok else "business", action=action)
+        self._send(result, code=200)
+
     def do_GET(self):
         path = (self.path or "/").split("?")[0].rstrip("/").lower()
+        if self._rate_blocked():
+            self._rate_deny(path=path)
+            return
+        if not _host_allowed(self.headers.get("Host")):
+            self._note_auth_fail()
+            self._auth_audit("deny", "host", action="read", path=path)
+            self._send({"error": "Host 必须是本机地址"}, code=403)
+            return
+        if not _origin_allowed(self.headers.get("Origin")):
+            self._deny_origin(action="read", path=path)
+            return
+        if path == "/_internal" or path.startswith("/_internal/"):
+            self._send({"error": "内部命令只接受 POST"}, code=405)
+            return
         if path in ("/shutdown", "/stop", "/quit"):
-            host = (self.client_address[0] if self.client_address else "")
-            if host not in ("127.0.0.1", "::1"):
-                self._send({"error": "只允许本机关闭"}, code=403)
-                return
-            self._send({"status": "closing", "service": "OCS小管家", "port": PORT})
-            threading.Thread(target=_request_shutdown, args=("HTTP /shutdown",), daemon=True).start()
+            self._send({"error": "关闭接口只接受 POST 且需要本机 token"}, code=405)
             return
         # bind 供面板/排障确认实际绑定面（#285）：默认恒为 127.0.0.1
         self._send({"status": "ok", "service": "OCS小管家", "port": PORT, "bind": BIND_HOST,
-                    "mode": "full" if ZHIPU_KEY else "local"})
+                    "mode": "full" if ZHIPU_KEY else "local", "queues": queue_snapshot(),
+                    "wrongbook_cmd": wrongbook_cmd_snapshot()})
 
     def do_OPTIONS(self):
-        self.send_response(200)
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Headers", "*")
+        path = (self.path or "/").split("?")[0]
+        if self._rate_blocked():
+            self._rate_deny(action="options", path=path)
+            return
+        if not _host_allowed(self.headers.get("Host")):
+            self._note_auth_fail()
+            self._auth_audit("deny", "host", action="options", path=path)
+            self._send({"error": "Host 必须是本机地址"}, code=403)
+            return
+        origin = self.headers.get("Origin")
+        if not _origin_allowed(origin):
+            self._deny_origin(action="options", path=path)
+            return
+        req_method = (self.headers.get("Access-Control-Request-Method") or "").upper()
+        if req_method and req_method not in ("GET", "POST", "OPTIONS"):
+            self._auth_audit("deny", "action", action="options", path=path)
+            self._send({"error": "预检方法不在白名单内"}, code=403)
+            return
+        requested = self.headers.get("Access-Control-Request-Headers") or ""
+        allowed_headers = {"content-type", "x-ocs-token"}
+        bad = [h.strip() for h in requested.split(",")
+               if h.strip() and h.strip().lower() not in allowed_headers]
+        if bad:
+            self._auth_audit("deny", "action", action="options", path=path)
+            self._send({"error": "预检请求头不在白名单内"}, code=403)
+            return
+        self.send_response(204)
+        if origin:
+            self.send_header("Access-Control-Allow-Origin", origin)
+        self.send_header("Vary", "Origin")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-OCS-Token")
         self.send_header("Access-Control-Allow-Methods", "GET,POST,OPTIONS")
+        self.send_header("Access-Control-Max-Age", "600")
         self.end_headers()
 
     def do_POST(self):
         content = None
+        _strategy = None
         try:
-            length = int(self.headers.get("Content-Length", 0))
+            path = (self.path or "/").split("?")[0].rstrip("/").lower()
+            if self._rate_blocked():
+                self._rate_deny(action="post", path=path)
+                return
+            if path == "/_internal" or path.startswith("/_internal/"):
+                self._handle_internal_wrongbook(path)
+                return
+            if not _host_allowed(self.headers.get("Host")):
+                self._note_auth_fail()
+                self._auth_audit("deny", "host", action="post", path=path)
+                self._send({"error": "Host 必须是本机地址"}, code=403)
+                return
+            if not _origin_allowed(self.headers.get("Origin")):
+                self._deny_origin(action="post", path=path)
+                return
+            if path in ("/shutdown", "/stop", "/quit"):
+                host = (self.client_address[0] if self.client_address else "")
+                if host not in ("127.0.0.1", "::1"):
+                    self._note_auth_fail()
+                    self._auth_audit("deny", "client", action="shutdown", path=path)
+                    self._send({"error": "只允许本机关闭"}, code=403)
+                    return
+                if not _token_ok(self.headers.get("X-OCS-Token")):
+                    self._note_auth_fail()
+                    self._auth_audit("deny", "token", action="shutdown", path=path)
+                    self._send({"error": "缺少或错误的本机 token"}, code=401)
+                    return
+                self._auth_audit("allow", "ok", action="shutdown", path=path)
+                self._send({"status": "closing", "service": "OCS小管家", "port": PORT})
+                threading.Thread(target=_request_shutdown, args=("HTTP POST /shutdown",), daemon=True).start()
+                return
+            try:
+                length = int(self.headers.get("Content-Length", 0))
+            except (TypeError, ValueError):
+                self._send({"error": "Content-Length 非法"}, code=400)
+                return
+            if length < 0:
+                self._send({"error": "Content-Length 不能为负"}, code=400)
+                return
             if length > MAX_BODY:
                 # 超限时必须把客户端已发出的数据尽量读完再回 413。
                 # 只读 1MB 就关连接，客户端剩余数据会撞上 RST，连 413 都收不到（实测 WinError 10053）。
@@ -3221,10 +4027,18 @@ class Handler(BaseHTTPRequestHandler):
                     pass
                 self._send({"error": "请求体过大，上限 %d 字节（真实题目不会这么长）" % MAX_BODY}, code=413)
                 return
-            payload = json.loads(self.rfile.read(length).decode("utf-8"))
-            content = payload["messages"][0]["content"]
+            self.connection.settimeout(10.0)
+            try:
+                payload = json.loads(self.rfile.read(length).decode("utf-8"))
+                if not isinstance(payload, dict):
+                    raise ValueError("JSON 顶层必须是对象")
+                content = payload["messages"][0]["content"]
+            except Exception:
+                self._send({"error": "请求体不是合法的答题 JSON"}, code=400)
+                return
             if not isinstance(content, str):
                 content = str(content)  # 非字符串统一转字符串，避免下游正则崩溃
+            self._auth_audit("allow", "ok", action="answer", path=path)
             qtype = payload.get("model", "unknown")
             # 题型来自题库配置的 two 个可能位置：
             #   1) model 字段——本仓库的 ocs_relay_config.json 就是 "model": env.type（实测传的就是题型）
@@ -3236,7 +4050,10 @@ class Handler(BaseHTTPRequestHandler):
             _qp = _TYPE_PREFIX.get(str(_raw_type or "").strip().lower())
             if _qp and not re.search(r"【(单选题|多选题|判断题|填空题)】", content):
                 content = _qp + "\n" + content
-            # 图片公式还原在 decide 内部统一完成（幂等），这里不再重复调用
+            # 入口先统一还原图片公式：后续体检、记忆键与 decide 都基于还原后的题面
+            content, _img_total, _img_ok = restore_images_for_request(content)
+            if _img_total:
+                print(f"[识图] 还原公式图片 {_img_ok}/{_img_total} 张")
             t0 = time.time()
             if not DECIDE_SLOTS.acquire(timeout=60):
                 self._send({"error": "服务繁忙：同时排队的题目过多，请稍后重试"}, code=500)
@@ -3247,20 +4064,32 @@ class Handler(BaseHTTPRequestHandler):
             _content_decide = content
             # 入口体检：缺图 / OCR 切碎 / 截断 / 选项缺失。不阻断作答，只拦"写记忆"。
             _health = stem_health(content, qtype)
+            if _img_total and _img_ok < _img_total:
+                if "image_unrecognized" not in _health["flags"]:
+                    _health["flags"].append("image_unrecognized")
+                _health["ok"] = False
+                _health["reason"] = ",".join(_health["flags"])
             if not _health["ok"]:
                 print("[完整性] 标记=%s，本题不写记忆（仍照常作答）" % _health["reason"])
             try:
                 _mem_hit = None
                 _uncertain = None
                 _content_decide = content
-                if answer_memory is not None:
+                # 第十二轮专项策略优先：命中时不再走记忆/题库/模型，也不自动写记忆；
+                # 冲突说明保留在 _strategy["conflict_note"] 中，出口带低置信标记。
+                _strategy = _strategy_answer(content)
+                if _strategy is not None:
+                    print("[专项策略] 命中(%s)，答案 %s" % (_strategy.get("source"), _strategy.get("answer")))
+                if _strategy is None and answer_memory is not None:
                     try:
                         _mem_hit = answer_memory.recall(_mem_stem, _mem_opts)
                     except Exception as e:
                         print("[记忆] 查询失败:", e)
                 _exact = None
                 _long_q = _is_long_question(content, _mem_stem)
-                if _mem_hit is None and _long_q:
+                if _strategy is not None:
+                    pass
+                elif _mem_hit is None and _long_q:
                     # 长文/阅读型：入口处就不采信题库，交给 decide 走原文+模型
                     # （拒绝采信的那一行日志由 decide 统一打，避免同一题打两行）
                     pass
@@ -3277,7 +4106,8 @@ class Handler(BaseHTTPRequestHandler):
                         if _is_judge_q(qtype, content):
                             _exact = _normalize_judge(_exact) or _exact
                         print("[题库] 精确键命中，直接用题库答案 %s（不调模型）" % _exact)
-                if _mem_hit is None and _exact is None and passage_lookup is not None:
+                if (_strategy is None and _mem_hit is None and _exact is None
+                        and passage_lookup is not None):
                     # 阅读原文回查：三道闸（题干全等 / 选项集一致 / 原文唯一）全过才拼，
                     # 只影响送给模型的文本，记忆键仍用原始 _mem_stem/_mem_opts，不污染指纹。
                     try:
@@ -3296,7 +4126,12 @@ class Handler(BaseHTTPRequestHandler):
                         # 阅读型但原文既没带、也查不到：照常作答，但标出来让调用方自己判断
                         _uncertain = "阅读型题目未携带原文，本地题库未查到唯一原文"
                         print("[阅读] 本题阅读型、无原文、已标注")
-                if _mem_hit is not None:
+                if _strategy is not None:
+                    answer = _strategy["answer"]
+                    source = _strategy["source"]
+                    if _strategy.get("conflict_note"):
+                        _uncertain = _strategy["conflict_note"]
+                elif _mem_hit is not None:
                     # 记忆与题库精确键分歧：按来源分层采信（2026-12-15）
                     #   人工判系统对 → 永不被覆盖
                     #   多源一致（≥2 源）→ 可覆盖记忆
@@ -3365,7 +4200,7 @@ class Handler(BaseHTTPRequestHandler):
                     else:
                         answer, source = _r
                 else:
-                    answer, source = decide(_content_decide, qtype)
+                    answer, source = decide(_content_decide, qtype, img_meta=(_img_total, _img_ok))
                     # 错题本：系统未答出（空串或“无法确定”）时收录，供后续裁决
                     # stem/opts 一并存下：订正时要拿它们去 answer_memory 定 key，
                     # 比事后从题面文本反解析可靠（题面里常有 "A、B 相互独立" 这种干扰）
@@ -3452,6 +4287,23 @@ class Handler(BaseHTTPRequestHandler):
                 # choices[0].message.content；会看标记的调用方可以据此提示"补原文"。
                 resp["uncertain"] = True
                 resp["uncertain_reason"] = _uncertain
+            if _strategy is not None:
+                # 第十二轮：只加可选字段，不回改 answer 结构；保留逐项依据与冲突双方结论。
+                resp["strategy"] = {
+                    "name": _strategy.get("strategy"),
+                    "source": _strategy.get("source"),
+                    "answer": _strategy.get("answer"),
+                    "low_confidence": bool(_strategy.get("low_confidence")),
+                    "conflict_note": _strategy.get("conflict_note"),
+                    "conclusions": _strategy.get("conclusions") or [],
+                    "derivation": _strategy.get("derivation") or [],
+                }
+                if _strategy.get("verdicts"):
+                    resp["strategy"]["verdicts"] = _strategy["verdicts"]
+                if _strategy.get("option_probabilities"):
+                    resp["strategy"]["option_probabilities"] = _strategy["option_probabilities"]
+                if _strategy.get("low_confidence"):
+                    resp["low_confidence"] = True
             if not _health["ok"]:
                 # 显式标记：告诉调用方"这题输入不完整，答案可信度低，需人工确认"。
                 # 只加字段、不改 answer，OCS 仍按 choices[0].message.content 取值。
@@ -3482,9 +4334,9 @@ if __name__ == "__main__":
     _ap = argparse.ArgumentParser(
         description="OCS 智能中转小管家：默认只监听 127.0.0.1:%d。" % PORT)
     _ap.add_argument("--host", default="127.0.0.1", metavar="IPv4",
-                     help="绑定地址，默认 127.0.0.1（仅本机）；传 0.0.0.0 或本机网卡 IP 可对局域网开放，"
-                          "注意接口无鉴权")
+                     help="绑定地址，仅允许回环地址 127.0.0.1（默认，仅本机）；列表网开放已关闭")
     BIND_HOST = _check_ipv4(_ap.parse_args().host)
+    _init_control_token()
     if not ZHIPU_KEY:
         print("【本地模式】没有找到 zhipu_key.txt 或内容为空。")
         print("  现在只启用本地规则、本地计算引擎和题库，不联网、不花钱。")
@@ -3494,17 +4346,22 @@ if __name__ == "__main__":
         print("要重启的话，先运行「停止小管家」，再重新启动。两个进程同时开会让答案随机来自不同进程。")
         raise SystemExit(0)
     if ZHIPU_KEY:
-        threading.Thread(target=_audit_worker, daemon=True).start()
+        _AUDIT_THREAD = threading.Thread(target=_audit_worker, name="ocs-audit", daemon=True)
+        _AUDIT_THREAD.start()
         print("审计线程已启动：守卫命中每 %d 次抽 1 次与题库对照，结果写 relay_audit.log" % AUDIT_EVERY)
-        threading.Thread(target=_memv_worker, daemon=True).start()
+        _MEMV_THREAD = threading.Thread(target=_memv_worker, name="ocs-memv", daemon=True)
+        _MEMV_THREAD.start()
         print("记忆复验线程已启动：模型答案先落草稿，打乱选项独立复验一致才转正")
     else:
         print("本地模式：跳过模型审计与记忆复验线程（两者都要模型答案做对照）")
-    print("智能中转小管家已启动：http://127.0.0.1:%d" % PORT)
+    print("智能中转小管家已启动：本机访问 http://127.0.0.1:%d" % PORT)
+    print("实际绑定地址：%s:%d" % (BIND_HOST, PORT))
+    if _extension_allow_all():
+        print("【警告】扩展来源宽松模式（不推荐长期使用）：所有浏览器扩展来源都被放行")
     if not _is_loopback(BIND_HOST):
         for _ip in _lan_ips(BIND_HOST):
             print("局域网访问：http://%s:%d" % (_ip, PORT))
-        print("【警告】已对局域网开放，接口无鉴权，同网段任何人都能访问与答题")
+        print("【警告】已对局域网开放，控制 token 只是弱保护；对外监听等于无鉴权答题入口")
         print("若其他设备连不上：Windows 防火墙需要放行 TCP %d（或首次弹窗时选“允许访问”）" % PORT)
     print("言溪 token：", "已配置" if read_yanxi_token() else "未配置（分歧时将退回 FlashX）")
     if deepseek_fallback is None:
@@ -3524,7 +4381,7 @@ if __name__ == "__main__":
             signal.signal(_sig, _on_signal)
         except Exception:
             pass
-    print("关闭方式：停止脚本会先请求 /shutdown，Ctrl+C 也会优雅退出")
+    print("关闭方式：停止脚本会先 POST 带 token 的 /shutdown，Ctrl+C 也会优雅退出")
     try:
         _SERVER.serve_forever(poll_interval=0.5)
     except KeyboardInterrupt:

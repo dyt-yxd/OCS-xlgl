@@ -19,9 +19,19 @@ VISION_MODEL = "glm-4v-flash"
 
 def _load_vision_key():
     # 凭证缺失时不崩溃：识图请求失败会被 recognize 捕获并返回 None，不影响主流程
+    # 先走 credentials：Windows 上 zhipu_key.txt 可能是 DPAPI 密文，不能把密文当 Key 用
+    try:
+        import credentials as _cred
+        k = _cred.load_zhipu_key(required=False)
+        if k:
+            return k.strip()
+    except Exception as e:
+        print("[识图] credentials 读取失败，回退明文读取: %s" % e)
+    # 旧包/非 Windows 兼容：credentials 不可用或未读到有效 Key 时，退回原明文读取
     p = os.path.join(BASE, "zhipu_key.txt")
     if os.path.exists(p):
-        return open(p, "r", encoding="utf-8-sig").read().strip()
+        with open(p, "r", encoding="utf-8-sig") as fh:
+            return fh.read().strip()
     return ""
 
 KEY = _load_vision_key()
@@ -52,6 +62,12 @@ def download(url, timeout=30):
         return r.read()
 
 def recognize(url, timeout=60):
+    global KEY
+    # 模块导入时若凭证尚未解密（历史密文/读取失败），首用前重载一次；拿不到有效 Key 不空发请求
+    if (not KEY) or str(KEY).startswith("OCSDPAPI1"):
+        KEY = _load_vision_key()
+    if (not KEY) or str(KEY).startswith("OCSDPAPI1"):
+        return None
     if Image is None:
         return None
     if url in _cache:

@@ -1,11 +1,12 @@
 # -*- coding: utf-8 -*-
-"""旁路运维通知（#283）：Apprise 发邮件，独立模块，答题链路不 import 它。
+"""旁路运维通知（#283）：Apprise 发邮件，独立模块，答题链路只在旁路通知处懒加载调用它。
 
 设计约束（按工单）：
   - 发送在独立线程，异常全吞，硬超时 <= 10s：通知慢/挂掉都不许拖累答题。
   - 同类事件 10 分钟内只发一次（进程内 dict + 时间戳），防熔断时刷屏。
   - 配置放 答题系统/notify_config.json（.gitignore 已忽略，打包脚本也不收这个文件名）。
-  - apprise 是**可选依赖**：没装也能 import 本模块，只是发送时报"缺依赖"并返回 False。
+  - apprise 是**可选依赖**：没装也能 import 本模块，只是发送时报"缺依赖"并返回 failed。
+  - 退出前调用 `shutdown(timeout)`：停止哨兵排到队尾，有限等待已入队通知发完。
 
 配置样例（notify_config.json）：
     {
@@ -27,7 +28,7 @@
     py -3.11 答题系统/notify.py --test --sync           # 同步发送，直接看返回值
 
 测试与 git 钩子禁发信：设环境变量 OCS_NOTIFY_DISABLE=1 后，notify() 入口直接返回
-False（计入 skipped，记一条 debug 日志），不发信也不碰 SMTP / apprise。未设该变量
+"skipped"（计入 skipped，记一条 debug 日志），不发信也不碰 SMTP / apprise。未设该变量
 时行为不变；测试夹具、pre-commit 钩子（guard_variant_check.py 等）在调用 python 前
 统一设置它，防止跑测试/提交时真的发出告警邮件或改动 notify_state.json。
 """
@@ -35,6 +36,7 @@ import argparse
 import json
 import logging
 import os
+import queue
 import threading
 import time
 
@@ -56,7 +58,14 @@ EVENTS = {
 
 _LOCK = threading.Lock()
 _LAST = {}                    # {事件名: 上次发送的 monotonic 时间}
-_STATS = {"sent": 0, "failed": 0, "skipped": 0, "deduped": 0}
+_STATS = {"sent": 0, "failed": 0, "skipped": 0, "deduped": 0,
+          "queued": 0, "dropped": 0}
+_QUEUE_MAX = int(os.environ.get("OCS_NOTIFY_QUEUE_MAX", "200") or "200")
+_QUEUE_MAX = max(1, _QUEUE_MAX)
+_QUEUE = queue.Queue(maxsize=_QUEUE_MAX)
+_STOP_SENTINEL = object()
+_WORKER_LOCK = threading.Lock()
+_WORKER = None
 
 log = logging.getLogger("ocs.notify")
 if not log.handlers:            # 库被 import 时不要把日志丢进 root logger
@@ -105,18 +114,78 @@ def _send_blocking(url, title, body, timeout=DEFAULT_TIMEOUT):
         return False
 
 
-def _worker(url, title, body, timeout, event):
+def _send_one(url, title, body, timeout, event, dedup=True):
+    """发送单条通知并记账；供单个后台 worker 调用，异常全部吞掉。"""
     try:
         ok = _send_blocking(url, title, body, timeout)
     except BaseException as e:      # 兜底：连 _send_blocking 自己炸了也不许带崩线程
-        log.error("通知线程异常已吞: %s: %s", type(e).__name__, e)
+        log.error("通知异常已吞: %s: %s", type(e).__name__, e)
         ok = False
     with _LOCK:
         _STATS["sent" if ok else "failed"] += 1
+        if ok and dedup:
+            _LAST[event] = time.monotonic()
     if ok:
         log.info("已发送 %s", event or title)
     else:
         log.warning("发送失败（不影响主链路） %s", event or title)
+    return ok
+
+
+def _worker():
+    """单个后台 worker：串行消费有界队列，避免每个事件新建一个 daemon 线程。"""
+    while True:
+        item = _QUEUE.get()
+        try:
+            if item is _STOP_SENTINEL:
+                break
+            _send_one(*item)
+        except BaseException as e:
+            log.error("通知队列异常已吞: %s: %s", type(e).__name__, e)
+            with _LOCK:
+                _STATS["failed"] += 1
+        finally:
+            _QUEUE.task_done()
+
+
+def _ensure_worker():
+    global _WORKER
+    with _WORKER_LOCK:
+        if _WORKER is None or not _WORKER.is_alive():
+            _WORKER = threading.Thread(target=_worker, name="ocs-notify", daemon=True)
+            _WORKER.start()
+
+
+def wait_idle(timeout=3.0):
+    """测试/诊断用：等待队列中的通知处理完，返回是否已清空。"""
+    deadline = time.monotonic() + max(0.0, float(timeout))
+    while _QUEUE.unfinished_tasks:
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.01)
+    return True
+
+
+def queue_depth():
+    return _QUEUE.qsize()
+
+
+def shutdown(timeout=2.0):
+    """有限等待：把停止哨兵排到队尾，排空前面的通知后让 worker 退出。
+
+    返回 True 表示 worker 已在时限内退出；False 表示仍有发送在途（进程退出时
+    只能丢弃剩余任务）。timeout 是总预算，不是每条通知的等待时间。
+    """
+    deadline = time.monotonic() + max(0.0, float(timeout))
+    with _WORKER_LOCK:
+        worker = _WORKER
+    if worker is not None and worker.is_alive():
+        try:
+            _QUEUE.put(_STOP_SENTINEL, timeout=max(0.0, deadline - time.monotonic()))
+        except queue.Full:
+            pass
+        worker.join(timeout=max(0.0, deadline - time.monotonic()))
+    return not (worker is not None and worker.is_alive())
 
 
 def _is_disabled():
@@ -126,31 +195,28 @@ def _is_disabled():
 
 def notify(event, subject=None, body="", url=None, dedup=True, blocking=False,
            cfg=None, timeout=None):
-    """发一条通知。默认异步：立即返回"是否已排队"，不阻塞调用方。
+    """发一条通知，返回明确的发送状态：
 
-    event    : EVENTS 里的键，或自定义字符串（自定义则不加标签）
-    subject  : 主题；给 None 时用 EVENT 中文名
-    body     : 正文
-    dedup    : 同类事件是否走 10 分钟去重
-    返回 True 表示已排队/已发送成功；False 表示没配置、被去重、被 triggers 关掉，
-    或环境变量 OCS_NOTIFY_DISABLE=1 禁用了发信（计入 skipped，记 debug 日志）。
+    "sent" / "queued" / "failed" / "skipped" / "deduped"。
+    异步路径立即返回 "queued"（是否真正发出由后台线程记账）；同步路径返回 "sent"/"failed"。
+    去重时间戳只在发送成功后写入：失败后同一事件可立即重试，成功后窗口内才去重。
     """
     cfg = cfg if cfg is not None else load_config()
     if _is_disabled():
         with _LOCK:
             _STATS["skipped"] += 1
         log.debug("%s 已设置，跳过通知 %s", DISABLE_ENV, event)
-        return False
+        return "skipped"
     if not cfg.get("triggers", {}).get(event, True):
         with _LOCK:
             _STATS["skipped"] += 1
-        return False
+        return "skipped"
     resolved = _resolve_url(url, cfg)
     if not resolved:
         with _LOCK:
             _STATS["skipped"] += 1
         log.debug("未配置通知 URL，跳过 %s", event)
-        return False
+        return "skipped"
     now = time.monotonic()
     gap = float(cfg.get("dedup_sec") or DEFAULT_DEDUP_SEC)
     if dedup:
@@ -159,8 +225,7 @@ def notify(event, subject=None, body="", url=None, dedup=True, blocking=False,
             if last is not None and now - last < gap:
                 _STATS["deduped"] += 1
                 log.info("同类事件 %s 在 %.0fs 内已发过，跳过", event, gap)
-                return False
-            _LAST[event] = now
+                return "deduped"
     tag = EVENTS.get(event, ("", ""))[1]
     name = subject or EVENTS.get(event, (event, ""))[0]
     title = ("%s %s" % (tag, name)).strip()
@@ -174,10 +239,21 @@ def notify(event, subject=None, body="", url=None, dedup=True, blocking=False,
             ok = False
         with _LOCK:
             _STATS["sent" if ok else "failed"] += 1
-        return ok
-    th = threading.Thread(target=_worker, args=(resolved, title, body, to, event), daemon=True)
-    th.start()
-    return True
+            if ok and dedup:
+                _LAST[event] = time.monotonic()
+        return "sent" if ok else "failed"
+    _ensure_worker()
+    try:
+        _QUEUE.put_nowait((resolved, title, body, to, event, dedup))
+    except queue.Full:
+        with _LOCK:
+            _STATS["dropped"] += 1
+            _STATS["failed"] += 1
+        log.warning("通知队列已满（上限 %d），丢弃 %s", _QUEUE_MAX, event or title)
+        return "failed"
+    with _LOCK:
+        _STATS["queued"] += 1
+    return "queued"
 
 
 # ---------------- 四个触发点的语义包装 ----------------
@@ -206,7 +282,10 @@ def batch_done(total=0, ok=0, seconds=0.0, **kw):
 
 def stats():
     with _LOCK:
-        return dict(_STATS)
+        d = dict(_STATS)
+        d["queue_depth"] = _QUEUE.qsize()
+        d["queue_max"] = _QUEUE_MAX
+        return d
 
 
 def reset_dedup():
@@ -235,13 +314,13 @@ def main(argv=None):
     if not url:
         print("未配置通知 URL：在 %s 写 url，或用 --url 传 mailtos://..." % CONFIG_PATH)
         return 1
-    ok = notify(a.event, subject=a.subject, body=a.body, url=url, dedup=False,
-                blocking=True, cfg=cfg)
-    if _is_disabled():
+    status = notify(a.event, subject=a.subject, body=a.body, url=url, dedup=False,
+                    blocking=True, cfg=cfg)
+    if _is_disabled() or status == "skipped":
         print("已禁用（%s），未发送 → %s" % (DISABLE_ENV, url.split("@")[-1]))
         return 1
-    print("发送%s → %s" % ("成功" if ok else "失败", url.split("@")[-1]))
-    return 0 if ok else 1
+    print("发送%s → %s" % ("成功" if status == "sent" else "失败", url.split("@")[-1]))
+    return 0 if status == "sent" else 1
 
 
 if __name__ == "__main__":

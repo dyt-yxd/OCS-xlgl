@@ -44,14 +44,29 @@ _key_loaded = False
 
 
 def _find_key():
-    """凭证文件可以放包根目录，也可以放代码目录（与 zhipu_key.txt 同一套约定）。"""
+    """凭证文件可以放包根目录，也可以放代码目录（与 zhipu_key.txt 同一套约定）。
+
+    读取统一走 credentials：Windows 上是 DPAPI 密文时自动解密，旧明文照常兼容；
+    credentials 不可用（极端缺文件）时才退回原明文读取，未配置仍返回 None。
+    """
     for d in (BASE, os.path.dirname(BASE)):
         p = os.path.join(d, "deepseek_key.txt")
         if os.path.exists(p):
             try:
-                k = open(p, "r", encoding="utf-8-sig").read().strip()
+                import credentials as _cred
             except Exception:
-                return None
+                _cred = None
+            if _cred is not None:
+                try:
+                    k = _cred.decrypt_read(p).strip()
+                except Exception:
+                    return None
+            else:
+                try:
+                    with open(p, "r", encoding="utf-8-sig") as fh:
+                        k = fh.read().strip()
+                except Exception:
+                    return None
             return k or None
     return None
 

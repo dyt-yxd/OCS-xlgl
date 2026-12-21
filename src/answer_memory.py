@@ -22,10 +22,39 @@ from difflib import SequenceMatcher
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(_HERE, "answer_memory.db")
+CURRENT_MEM_SCHEMA_VERSION = 1   # PRAGMA user_version；只增不回退
+# 建表/补列的唯一定义，存储迁移工具与运行期初始化共用，避免两套列清单漂移。
+MEM_TABLE_SQL = """CREATE TABLE IF NOT EXISTS mem(
+                       key TEXT PRIMARY KEY,
+                       stem TEXT,
+                       opts TEXT,
+                       answer TEXT,
+                       ans_text TEXT,
+                       source TEXT,
+                       hits INTEGER DEFAULT 0,
+                       created TEXT,
+                       last TEXT,
+                       verify TEXT,
+                       pend_n INTEGER DEFAULT 0,
+                       pend_ans TEXT,
+                       pend_conflict INTEGER DEFAULT 0)"""
+MEM_OPTIONAL_COLUMNS = (("ans_text", "TEXT"), ("verify", "TEXT"),
+                        ("pend_n", "INTEGER DEFAULT 0"), ("pend_ans", "TEXT"),
+                        ("pend_conflict", "INTEGER DEFAULT 0"), ("pend_ts", "TEXT"),
+                        ("dead", "INTEGER DEFAULT 0"))
+MEM_BASE_COLUMNS = ("key", "stem", "opts", "answer", "ans_text", "source",
+                    "hits", "created", "last", "verify", "pend_n", "pend_ans",
+                    "pend_conflict")
+MEM_EXPECTED_COLUMNS = MEM_BASE_COLUMNS + tuple(
+    c for c, _ in MEM_OPTIONAL_COLUMNS if c not in MEM_BASE_COLUMNS)
 SIM_THRESHOLD = 0.90          # 近义词放行门槛
 MAX_FULL_SCAN = 8000          # 超过此行数只走精确匹配，不做相似全表扫描
 _LOCK = threading.Lock()
+_RECALL_STATS = {"calls": 0, "hits": 0, "exact": 0, "similar": 0,
+                 "candidates": 0, "total_ms": 0.0, "last_log": 0.0}
 _MEM_HAS_ANS_TEXT = False    # 库是否已补 ans_text 列（首次连接时探查）
+_WRITE_RETRIES = 8           # BEGIN IMMEDIATE / commit 被临时锁住时的有限重试
+_RETRY_BASE_SEC = 0.03
 
 _PUNCT = "？?。.、，,；;：:！!~～·"
 _NEG = ("不", "错误", "错", "非", "无", "FALSE")
@@ -231,6 +260,65 @@ def fingerprint(stem, opts):
     return hashlib.sha1(raw.encode("utf-8")).hexdigest(), c_stem, c_opts
 
 
+def _is_locked(error):
+    text = str(error).lower()
+    return "locked" in text or "busy" in text
+
+
+def _retry_locked(fn):
+    """对 SQLite 的临时锁冲突做有限重试；其他异常原样抛出。"""
+    for attempt in range(_WRITE_RETRIES):
+        try:
+            return fn()
+        except sqlite3.OperationalError as exc:
+            if not _is_locked(exc) or attempt >= _WRITE_RETRIES - 1:
+                raise
+            time.sleep(_RETRY_BASE_SEC * (attempt + 1))
+
+
+def _begin_immediate(conn):
+    """写路径显式拿写锁，避免跨进程的读-改-写互相覆盖。"""
+    if conn.in_transaction:
+        return
+    _retry_locked(lambda: conn.execute("BEGIN IMMEDIATE"))
+
+
+def _commit(conn):
+    _retry_locked(conn.commit)
+
+
+def _init_schema(conn):
+    """首次连接建表/补列；用 BEGIN IMMEDIATE 串行化，保证多进程首连幂等。"""
+    def _run():
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute(MEM_TABLE_SQL)
+            cols = [r[1] for r in conn.execute("PRAGMA table_info(mem)")]
+            for col, ddl in MEM_OPTIONAL_COLUMNS:
+                if col not in cols:
+                    conn.execute("ALTER TABLE mem ADD COLUMN %s %s" % (col, ddl))
+            current_version = int(conn.execute("PRAGMA user_version").fetchone()[0] or 0)
+            if current_version < CURRENT_MEM_SCHEMA_VERSION:
+                conn.execute("PRAGMA user_version = %d" % CURRENT_MEM_SCHEMA_VERSION)
+            _commit(conn)
+        except Exception:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+            raise
+    _retry_locked(_run)
+    globals()["_MEM_SCHEMA_READY"] = True
+    # 服务启动首次连接时清一次草稿，之后靠写入节流
+    _prune_drafts(conn, force=True)
+
+
+def schema_version(conn):
+    """只读返回当前 SQLite schema 版本（PRAGMA user_version）。"""
+    row = conn.execute("PRAGMA user_version").fetchone()
+    return int(row[0] or 0)
+
+
 def _prune_drafts(conn, force=False):
     """清理过期/超量的"待复核"草稿。只动 verify='待复核'，其余一概不碰。
     节流：默认 10 分钟最多跑一次；force=True 时（服务启动、手动调用）无条件跑。"""
@@ -241,6 +329,7 @@ def _prune_drafts(conn, force=False):
     _PRUNE_TS = t
     dead = 0
     try:
+        _begin_immediate(conn)
         cutoff = (datetime.now() - timedelta(days=DRAFT_TTL_DAYS)).strftime("%Y-%m-%d %H:%M:%S")
         cur = conn.execute(
             "DELETE FROM mem WHERE verify='待复核' AND IFNULL(last,'')<>'' AND last < ?",
@@ -255,11 +344,15 @@ def _prune_drafts(conn, force=False):
                        ORDER BY IFNULL(last,'') ASC, IFNULL(created,'') ASC LIMIT ?)""",
                 (over,))
             dead += cur.rowcount if cur.rowcount and cur.rowcount > 0 else 0
+        _commit(conn)
         if dead:
-            conn.commit()
             _PRUNE_TOTAL += dead
             print("[记忆] 草稿清理 %d 条（TTL %d 天 / 上限 %d）" % (dead, DRAFT_TTL_DAYS, DRAFT_MAX))
     except Exception as e:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
         print("[记忆] 草稿清理失败(忽略):", e)
     return dead
 
@@ -276,46 +369,23 @@ def prune_now():
 
 def _connect():
     conn = sqlite3.connect(DB_PATH, timeout=10)
-    conn.execute(
-        """CREATE TABLE IF NOT EXISTS mem(
-               key TEXT PRIMARY KEY,
-               stem TEXT,
-               opts TEXT,
-               answer TEXT,
-               ans_text TEXT,
-               source TEXT,
-               hits INTEGER DEFAULT 0,
-               created TEXT,
-               last TEXT,
-               verify TEXT,
-               pend_n INTEGER DEFAULT 0,
-               pend_ans TEXT,
-               pend_conflict INTEGER DEFAULT 0)"""
-    )
-    # 老库自动补列：ans_text（选项内容）、verify（复核状态）、pend_*（待复核投票）
-    # 只在首次连接查一次 schema，之后靠全局标志跳过（recall 每题都开连接，不能被 PRAGMA 拖慢）
-    if not globals().get("_MEM_SCHEMA_READY"):
-        cols = [r[1] for r in conn.execute("PRAGMA table_info(mem)")]
-        added = False
-        for col, ddl in (("ans_text", "TEXT"), ("verify", "TEXT"),
-                         ("pend_n", "INTEGER DEFAULT 0"), ("pend_ans", "TEXT"),
-                         ("pend_conflict", "INTEGER DEFAULT 0"), ("pend_ts", "TEXT"),
-                         ("dead", "INTEGER DEFAULT 0")):
-            if col not in cols:
-                conn.execute("ALTER TABLE mem ADD COLUMN %s %s" % (col, ddl))
-                added = True
-        if added:
-            conn.commit()
-        globals()["_MEM_SCHEMA_READY"] = True
-        # 服务启动首次连接时清一次草稿，之后靠写入节流
-        _prune_drafts(conn, force=True)
+    try:
+        conn.execute("PRAGMA busy_timeout=10000")
+        # WAL 让读与写并发，同时保留 SQLite 原有的单写者语义
+        _retry_locked(lambda: conn.execute("PRAGMA journal_mode=WAL"))
+        if not globals().get("_MEM_SCHEMA_READY"):
+            _init_schema(conn)
+    except Exception:
+        conn.close()
+        raise
     globals()["_MEM_HAS_ANS_TEXT"] = True
     return conn
 
 
 def _bump(conn, key):
+    _begin_immediate(conn)
     conn.execute("UPDATE mem SET hits=hits+1, last=? WHERE key=?", (_now(), key))
-    conn.commit()
+    _commit(conn)
 
 
 def _remap(ans, ans_text, c_opts):
@@ -343,63 +413,86 @@ def _remap(ans, ans_text, c_opts):
     return "".join(sorted(letters))
 
 
-def recall(stem, opts):
+def _recall_impl(stem, opts):
     """命中返回缓存答案字符串；任何拿不准都返回 None。"""
     if all_numeric_options(opts):
         return None
     key, c_stem, c_opts = fingerprint(stem, opts)
     cur = [clean_text(o) for o in opts] if opts else []   # 当前真实顺序（fingerprint 里的是排序版）
     opts_json = json.dumps(c_opts, ensure_ascii=False)
+    candidate = None
     with _LOCK:
         conn = _connect()
-        row = conn.execute("SELECT answer, ans_text, verify, IFNULL(dead,0) FROM mem WHERE key=?", (key,)).fetchone()
-        if row:
-            if row[3]:
-                conn.close()
-                return None          # 已下线（软删除）：运行中的进程写回也复活不了
-            # 待复核/复核冲突的草稿不参与答题：宁可这次重新算，也不把没验过的答案当真
-            if row[2] is not None and row[2] not in _OK_VERIFY:
-                conn.close()
-                return None
-            mapped = _remap(row[0], row[1], cur)
-            if mapped is None:
-                conn.close()
-                return None       # 精确命中但顺序还原不出来：宁可不认，也不给错答案
-            _bump(conn, key)
+        try:
+            row = conn.execute("SELECT answer, ans_text, verify, IFNULL(dead,0) FROM mem WHERE key=?", (key,)).fetchone()
+            if row:
+                if row[3]:
+                    return None          # 已下线（软删除）：运行中的进程写回也复活不了
+                # 待复核/复核冲突的草稿不参与答题：宁可这次重新算，也不把没验过的答案当真
+                if row[2] is not None and row[2] not in _OK_VERIFY:
+                    return None
+                mapped = _remap(row[0], row[1], cur)
+                if mapped is None:
+                    return None       # 精确命中但顺序还原不出来：宁可不认，也不给错答案
+                _RECALL_STATS["exact"] += 1
+                _bump(conn, key)
+                return mapped
+            # 高相似路径：全表候选，过三道闸（极性 / 选项集合 / 相似度）
+            n_total = conn.execute("SELECT COUNT(*) FROM mem").fetchone()[0]
+            if n_total <= MAX_FULL_SCAN:
+                for k, s2, o2, ans, atext, vf in conn.execute(
+                        "SELECT key,stem,opts,answer,ans_text,verify FROM mem WHERE IFNULL(dead,0)=0"):
+                    if vf is not None and vf not in _OK_VERIFY:  # 草稿不参与相似匹配
+                        continue
+                    if o2 != opts_json:                       # 闸2：选项集合必须完全一致
+                        continue
+                    if _polar(s2) != _polar(c_stem):         # 闸1：极性词必须一致
+                        continue
+                    r = SequenceMatcher(None, s2, c_stem).ratio()
+                    if r >= SIM_THRESHOLD:                   # 闸3：高相似
+                        if _hard_tokens(s2) != _hard_tokens(c_stem):
+                            # 闸4：数字/变量/运算符不同就是另一道题，共同包装后缀再像也不认
+                            continue
+                        mv = _remap(ans, atext, cur)            # 候选也只按当前顺序重映射
+                        if mv is None:                       # 顺序还原不出来就不算候选
+                            continue
+                        _RECALL_STATS["candidates"] += 1
+                        if candidate is not None:            # 多个候选 → 保守不认
+                            candidate = None
+                            break
+                        candidate = (k, mv)
+        finally:
             conn.close()
-            return mapped
-        # 高相似路径：全表候选，过三道闸（极性 / 选项集合 / 相似度）
-        n_total = conn.execute("SELECT COUNT(*) FROM mem").fetchone()[0]
-        candidate = None
-        if n_total <= MAX_FULL_SCAN:
-            for k, s2, o2, ans, atext, vf in conn.execute(
-                    "SELECT key,stem,opts,answer,ans_text,verify FROM mem WHERE IFNULL(dead,0)=0"):
-                if vf is not None and vf not in _OK_VERIFY:  # 草稿不参与相似匹配
-                    continue
-                if o2 != opts_json:                       # 闸2：选项集合必须完全一致
-                    continue
-                if _polar(s2) != _polar(c_stem):         # 闸1：极性词必须一致
-                    continue
-                r = SequenceMatcher(None, s2, c_stem).ratio()
-                if r >= SIM_THRESHOLD:                   # 闸3：高相似
-                    if _hard_tokens(s2) != _hard_tokens(c_stem):
-                        # 闸4：数字/变量/运算符不同就是另一道题，共同包装后缀再像也不认
-                        continue
-                    mv = _remap(ans, atext, cur)            # 候选也只按当前顺序重映射
-                    if mv is None:                       # 顺序还原不出来就不算候选
-                        continue
-                    if candidate is not None:            # 多个候选 → 保守不认
-                        candidate = None
-                        break
-                    candidate = (k, mv)
-        conn.close()
     if candidate:
+        _RECALL_STATS["similar"] += 1
         with _LOCK:
             conn = _connect()
-            _bump(conn, candidate[0])
-            conn.close()
+            try:
+                _bump(conn, candidate[0])
+            finally:
+                conn.close()
         return candidate[1]
     return None
+
+
+def recall(stem, opts):
+    """recall 计时/命中率包装；匹配语义仍由 _recall_impl 决定。"""
+    t0 = time.perf_counter()
+    ans = _recall_impl(stem, opts)
+    ms = (time.perf_counter() - t0) * 1000.0
+    st = _RECALL_STATS
+    st["calls"] += 1
+    st["total_ms"] += ms
+    if ans is not None:
+        st["hits"] += 1
+    now = time.time()
+    if now - st["last_log"] >= 60.0 and st["calls"]:
+        st["last_log"] = now
+        print("[记忆] recall n=%d 命中=%d(%.1f%%) 精确=%d 近似=%d 候选=%d 平均=%.2fms"
+              % (st["calls"], st["hits"], 100.0 * st["hits"] / st["calls"],
+                 st["exact"], st["similar"], st["candidates"],
+                 st["total_ms"] / st["calls"]))
+    return ans
 
 
 def _ans_sig(answer, ans_text):
@@ -465,6 +558,7 @@ def remember(stem, opts, answer, source, as_draft=False):
     with _LOCK:
         conn = _connect()
         try:
+            _begin_immediate(conn)
             row = conn.execute(
                 "SELECT verify,pend_n,pend_ans,pend_conflict,pend_ts FROM mem WHERE key=?",
                 (key,)).fetchone()
@@ -478,7 +572,7 @@ def remember(stem, opts, answer, source, as_draft=False):
                     (key, c_stem, opts_j, str(answer), ans_text, str(source), now, now,
                      "题库核对" if bank else "待复核",
                      0 if bank else 1, None if bank else sig, None if bank else now))
-                conn.commit()
+                _commit(conn)
                 if not bank:
                     _prune_drafts(conn)     # 新增草稿后顺手清理，内部节流
                 return True if bank else "pending"
@@ -496,7 +590,7 @@ def remember(stem, opts, answer, source, as_draft=False):
                               dead=0
                        WHERE key=?""",
                     (str(answer), ans_text, str(source), now, key))
-                conn.commit()
+                _commit(conn)
                 return True
 
             # ---------- 降级草稿：题库来源但本轮核不了（尺子没装载/定位不到） ----------
@@ -510,7 +604,7 @@ def remember(stem, opts, answer, source, as_draft=False):
                               verify='待复核',pend_n=1,pend_ans=?,pend_conflict=0,dead=0
                        WHERE key=?""",
                     (str(answer), ans_text, str(source), now, sig, key))
-                conn.commit()
+                _commit(conn)
                 return "pending"
 
             # ---------- 模型来源：只给"待复核"草稿投票 ----------
@@ -534,7 +628,7 @@ def remember(stem, opts, answer, source, as_draft=False):
                 conn.execute(
                     "UPDATE mem SET pend_n=1,pend_ans=?,pend_conflict=?,last=?,pend_ts=? WHERE key=?",
                     (sig, pc, now, now, key))
-                conn.commit()
+                _commit(conn)
                 return False
 
             if sig != pa:                # 答案对不上 → 冲突
@@ -549,7 +643,7 @@ def remember(stem, opts, answer, source, as_draft=False):
                     conn.execute(
                         "UPDATE mem SET pend_n=0,pend_ans=?,pend_conflict=?,last=?,pend_ts=? WHERE key=?",
                         (sig, pc, now, now, key))
-                conn.commit()
+                _commit(conn)
                 return False
 
             pn += 1                      # 一致 → 加一票
@@ -562,7 +656,7 @@ def remember(stem, opts, answer, source, as_draft=False):
                                   pend_conflict=IFNULL(pend_conflict,0)+1,last=?,pend_ts=?
                            WHERE key=?""",
                         (pn, sig, now, now, key))
-                    conn.commit()
+                    _commit(conn)
                     print("[记忆] 选项集冲突:同题干选项集合不一致,拒绝转正:", c_stem[:24])
                     return False
                 # 尺子工程：转正前先过题库。模型自洽不等于正确——今天已抓到 2 例
@@ -575,7 +669,7 @@ def remember(stem, opts, answer, source, as_draft=False):
                                   pend_conflict=IFNULL(pend_conflict,0)+1,last=?,pend_ts=?
                            WHERE key=?""",
                         (pn, sig, now, now, key))
-                    conn.commit()
+                    _commit(conn)
                     print("[记忆] 尺子拦截:模型%d次一致但题库不认,冻结:" % pn, c_stem[:24])
                     return False
                 _vf = "重复验证通过+题库印证" if _vd == "pass" else "重复验证通过"
@@ -584,14 +678,14 @@ def remember(stem, opts, answer, source, as_draft=False):
                               verify=?,pend_n=?,pend_ans=?,pend_conflict=0,
                               pend_ts=? WHERE key=?""",
                     (str(answer), ans_text, str(source), now, _vf, pn, sig, now, key))
-                conn.commit()
+                _commit(conn)
                 print("[记忆] 复核转正(%d 次一致%s):" % (pn, "+题库印证" if _vd == "pass" else ""),
                       c_stem[:24])
                 return True
             conn.execute(
                 "UPDATE mem SET pend_n=?,pend_ans=?,pend_conflict=?,last=?,pend_ts=? WHERE key=?",
                 (pn, sig, pc, now, now, key))
-            conn.commit()
+            _commit(conn)
             return False
         finally:
             conn.close()
@@ -616,6 +710,7 @@ def promote(key):
     with _LOCK:
         conn = _connect()
         try:
+            _begin_immediate(conn)
             row = conn.execute(
                 "SELECT stem,opts,ans_text FROM mem "
                 "WHERE key=? AND IFNULL(verify,'')='待复核'", (key,)).fetchone()
@@ -627,7 +722,7 @@ def promote(key):
                     "UPDATE mem SET verify='选项集冲突', "
                     "pend_conflict=IFNULL(pend_conflict,0)+1, last=? WHERE key=?",
                     (_now(), key))
-                conn.commit()
+                _commit(conn)
                 print("[记忆] 选项集冲突:交叉验证也拒绝转正:", str(row[0])[:24])
                 return False
             try:
@@ -640,14 +735,14 @@ def promote(key):
                     "UPDATE mem SET verify='题库冲突', "
                     "pend_conflict=IFNULL(pend_conflict,0)+1, last=? WHERE key=?",
                     (_now(), key))
-                conn.commit()
+                _commit(conn)
                 print("[记忆] 尺子拦截:交叉验证通过但题库不认,冻结:", str(row[0])[:24])
                 return False
             _vf = "交叉验证通过+题库印证" if _vd == "pass" else "交叉验证通过"
             cur = conn.execute(
                 "UPDATE mem SET verify=?, pend_conflict=0, last=? "
                 "WHERE key=? AND IFNULL(verify,'')='待复核'", (_vf, _now(), key))
-            conn.commit()
+            _commit(conn)
             return cur.rowcount > 0
         finally:
             conn.close()
@@ -658,11 +753,12 @@ def freeze(key):
     with _LOCK:
         conn = _connect()
         try:
+            _begin_immediate(conn)
             cur = conn.execute(
                 "UPDATE mem SET verify='复核冲突', "
                 "pend_conflict=IFNULL(pend_conflict,0)+1, last=? "
                 "WHERE key=? AND IFNULL(verify,'')='待复核'", (_now(), key))
-            conn.commit()
+            _commit(conn)
             return cur.rowcount > 0
         finally:
             conn.close()
@@ -677,9 +773,10 @@ def retire(key, reason=""):
     with _LOCK:
         conn = _connect()
         try:
+            _begin_immediate(conn)
             cur = conn.execute(
                 "UPDATE mem SET dead=1, verify='已下线', last=? WHERE key=?", (_now(), key))
-            conn.commit()
+            _commit(conn)
             if cur.rowcount and reason:
                 print("[记忆] 已下线:", str(reason)[:40])
             return cur.rowcount > 0
@@ -722,6 +819,7 @@ def human_correct(stem, opts, answer, ans_text=None, source="错题本"):
     with _LOCK:
         conn = _connect()
         try:
+            _begin_immediate(conn)
             row = conn.execute(
                 "SELECT answer,verify,IFNULL(dead,0) FROM mem WHERE key=?", (key,)).fetchone()
             # 已下线的不许静默复活：下线是人工动作，订正也是人工动作，两个动作对着干时
@@ -744,7 +842,7 @@ def human_correct(stem, opts, answer, ans_text=None, source="错题本"):
                               verify=?,pend_n=0,pend_ans=NULL,pend_conflict=0,last=?
                        WHERE key=?""",
                     (str(answer), ans_text, str(source), HUMAN_VERIFY, now, key))
-            conn.commit()
+            _commit(conn)
         finally:
             conn.close()
     return {"ok": True, "key": key, "before": before, "error": None}
@@ -764,6 +862,7 @@ def human_revert(stem, opts, answer):
     with _LOCK:
         conn = _connect()
         try:
+            _begin_immediate(conn)
             row = conn.execute("SELECT verify FROM mem WHERE key=?", (key,)).fetchone()
             if row is None:
                 return {"ok": False, "key": key, "error": "记忆里没有这条，无需撤销"}
@@ -774,7 +873,7 @@ def human_revert(stem, opts, answer):
                 "UPDATE mem SET answer=?,ans_text=NULL,verify='待复核',pend_n=0,pend_ans=NULL,"
                 "pend_conflict=0,last=? WHERE key=?",
                 (str(answer), now, key))
-            conn.commit()
+            _commit(conn)
         finally:
             conn.close()
     return {"ok": True, "key": key, "error": None}
@@ -783,15 +882,17 @@ def human_revert(stem, opts, answer):
 def stats():
     with _LOCK:
         conn = _connect()
-        n = conn.execute("SELECT COUNT(*) FROM mem").fetchone()[0]
-        h = conn.execute("SELECT COALESCE(SUM(hits),0) FROM mem").fetchone()[0]
-        p = conn.execute("SELECT COUNT(*) FROM mem WHERE verify='待复核'").fetchone()[0]
-        x = conn.execute("SELECT COUNT(*) FROM mem WHERE verify='复核冲突'").fetchone()[0]
-        # 尺子工程新增两个观测口径：被题库否决冻结的、被题库印证的
-        b = conn.execute("SELECT COUNT(*) FROM mem WHERE verify='题库冲突'").fetchone()[0]
-        e = conn.execute("SELECT COUNT(*) FROM mem WHERE verify LIKE '%+题库印证' OR verify LIKE '%+在线题库印证'").fetchone()[0]
-        d = conn.execute("SELECT COUNT(*) FROM mem WHERE IFNULL(dead,0)=1").fetchone()[0]
-        conn.close()
+        try:
+            n = conn.execute("SELECT COUNT(*) FROM mem").fetchone()[0]
+            h = conn.execute("SELECT COALESCE(SUM(hits),0) FROM mem").fetchone()[0]
+            p = conn.execute("SELECT COUNT(*) FROM mem WHERE verify='待复核'").fetchone()[0]
+            x = conn.execute("SELECT COUNT(*) FROM mem WHERE verify='复核冲突'").fetchone()[0]
+            # 尺子工程新增两个观测口径：被题库否决冻结的、被题库印证的
+            b = conn.execute("SELECT COUNT(*) FROM mem WHERE verify='题库冲突'").fetchone()[0]
+            e = conn.execute("SELECT COUNT(*) FROM mem WHERE verify LIKE '%+题库印证' OR verify LIKE '%+在线题库印证'").fetchone()[0]
+            d = conn.execute("SELECT COUNT(*) FROM mem WHERE IFNULL(dead,0)=1").fetchone()[0]
+        finally:
+            conn.close()
     return {"entries": n, "hits": h, "pending": p, "conflict": x,
             "bank_conflict": b, "bank_echo": e, "retired": d,
             "ruler": _BANK_CHECK is not None,
@@ -841,11 +942,14 @@ if __name__ == "__main__":
     old_opts = ["1954年", "1982年", "1978年", "1975年"]
     k0, _, co0 = fingerprint(old_stem, old_opts)
     c0 = sqlite3.connect(DB_PATH)
-    c0.execute("INSERT INTO mem(key,stem,opts,answer,ans_text,source,hits,created,last)"
-               " VALUES(?,?,?,?,?,?,0,?,?)",
-               (k0, clean_text(old_stem), json.dumps(co0, ensure_ascii=False),
-                "B", None, "模型一致", _now(), _now()))
-    c0.commit(); c0.close()
+    try:
+        c0.execute("INSERT INTO mem(key,stem,opts,answer,ans_text,source,hits,created,last)"
+                   " VALUES(?,?,?,?,?,?,0,?,?)",
+                   (k0, clean_text(old_stem), json.dumps(co0, ensure_ascii=False),
+                    "B", None, "模型一致", _now(), _now()))
+        c0.commit()
+    finally:
+        c0.close()
     check("老数据字母答案不认(待重学)", recall(old_stem, old_opts) is None)
     check("纯数字选项不命中", recall("计算37×24的结果是", ["888", "889", "890", "891"]) is None)
     check("纯数字选项不写入", remember("计算37×24的结果是", ["888", "889", "890", "891"], "888", "模型一致") is False)

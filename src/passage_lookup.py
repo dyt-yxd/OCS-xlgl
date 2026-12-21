@@ -120,12 +120,15 @@ def _load_jsonl():
 def _load_tiku():
     if not os.path.exists(_TIKU_DB):
         return
+    conn = None
     try:
         conn = sqlite3.connect("file:%s?mode=ro" % _TIKU_DB, uri=True)
         rows = conn.execute("SELECT question, options FROM tiku").fetchall()
-        conn.close()
     except Exception:
         return
+    finally:
+        if conn is not None:
+            conn.close()
     for question, options in rows:
         passage, stem = _split_passage(question)
         if not passage:

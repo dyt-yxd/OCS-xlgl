@@ -86,6 +86,30 @@ def _labels_from_logs(log_prefix):
     return out
 
 
+_READ_CACHE = {}
+
+
+def _sig(path):
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return (st.st_mtime_ns, st.st_size)
+
+
+def _load_for_read(path, log_prefix):
+    sig = _sig(path)
+    hit = _READ_CACHE.get(path)
+    if hit is not None and hit[0] == sig:
+        return hit[1]
+    d = _load_or_init(path, log_prefix)
+    _READ_CACHE[path] = (sig, d)
+    if len(_READ_CACHE) > 16:
+        _READ_CACHE.clear()
+        _READ_CACHE[path] = (sig, d)
+    return d
+
+
 def _load_or_init(path, log_prefix):
     try:
         with open(path, encoding="utf-8") as f:
@@ -160,6 +184,7 @@ def bump(log_prefix, src=None):
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(d, f, ensure_ascii=False)
             os.replace(tmp, path)
+            _READ_CACHE.pop(path, None)
     except Exception:
         pass
 
@@ -168,7 +193,7 @@ def read_total(log_prefix):
     try:
         with _LOCK:
             path = _counter_path(log_prefix)
-            return int(_load_or_init(path, log_prefix)["total"])
+            return int(_load_for_read(path, log_prefix)["total"])
     except Exception:
         return 0
 
@@ -180,7 +205,7 @@ def read_day(log_prefix):
         today = datetime.date.today().isoformat()
         with _LOCK:
             path = _counter_path(log_prefix)
-            d = _load_or_init(path, log_prefix)
+            d = _load_for_read(path, log_prefix)
             if d.get("day") == today and isinstance(d.get("day_total"), int):
                 return max(0, int(d["day_total"]))
         return _baseline_today(log_prefix)
@@ -194,7 +219,7 @@ def read_day_src(log_prefix):
     try:
         today = datetime.date.today().isoformat()
         with _LOCK:
-            d = _load_or_init(_counter_path(log_prefix), log_prefix)
+            d = _load_for_read(_counter_path(log_prefix), log_prefix)
             if d.get("day_src_day") == today and isinstance(d.get("day_src"), dict):
                 return dict(d["day_src"])
         return _labels_from_logs(log_prefix)
@@ -208,7 +233,7 @@ def read_minutes(log_prefix):
     try:
         today = datetime.date.today().isoformat()
         with _LOCK:
-            d = _load_or_init(_counter_path(log_prefix), log_prefix)
+            d = _load_for_read(_counter_path(log_prefix), log_prefix)
             if d.get("min_day") == today and isinstance(d.get("min"), dict) and d["min"]:
                 return _prune_minutes(d["min"])
         return _minutes_from_logs(log_prefix)

@@ -116,46 +116,172 @@ LATEX_SYMBOL_MAP = {
     "\\pi": "π", "\\infty": "∞", "\\leq": "≤", "\\geq": "≥",
     "\\le": "≤", "\\ge": "≥", "\\neq": "≠", "\\ne": "≠",
     "\\pm": "±", "\\cdot": "*", "\\times": "*", "\\div": "/",
+    "\\cup": "∪", "\\cap": "∩",
     "\\degree": "°", "\\circ": "°", "\\ldots": "...", "\\cdots": "...",
+    "\\int": "∫", "\\sum": "Σ", "\\partial": "∂", "\\to": "→",
+    "\\quad": " ", "\\qquad": " ",
+    "\\limits": "", "\\nolimits": "",
 }
+
+
+def _is_single_latex_atom(s):
+    """根号/指数内部是否已是单原子，单原子不再加括号以保持既有输出。"""
+    s = str(s).strip()
+    return bool(re.fullmatch(r"\d+(?:\.\d+)?|[A-Za-z]|[α-ωΑ-Ωπ∞]", s))
+
+
+def _is_simple_exp_term(s):
+    """指数是单个项（含负号、乘积/除法的简单写法）时保持旧输出，
+    不额外加括号；和式、复杂分式才加括号（e^{x+1} -> e^(x+1)）。"""
+    s = str(s).strip()
+    # 保留旧行为：单个数字/字母、字母项、以及 -1/3、-2/pai 这类简单分式不加括号；
+    # 但 2x 这类“数字×变量”必须加括号，否则 e^{2x} 会被压成 e^2x。
+    return bool(re.fullmatch(
+        r"-?(?:"
+        r"\d+(?:\.\d+)?(?:/[A-Za-z0-9α-ωΑ-Ωπ]+)?"
+        r"|[A-Za-zα-ωΑ-Ωπ][A-Za-z0-9α-ωΑ-Ωπ]*(?:/[A-Za-z0-9α-ωΑ-Ωπ]+)?"
+        r")",
+        s,
+    ))
+
+
+def _convert_matrix_envs(s):
+    """把常见 LaTeX 矩阵环境转成统一的 [a,b;c,d]，避免残留 & 和 \\\\。"""
+    def repl(m):
+        body = m.group(2)
+        rows = re.split(r"\\\\", body)
+        clean_rows = []
+        for row in rows:
+            cells = [c.strip() for c in row.split("&")]
+            if cells:
+                clean_rows.append(",".join(cells))
+        return "[" + ";".join(clean_rows) + "]"
+    return re.sub(r"\\begin\s*\{(pmatrix|bmatrix|Bmatrix|vmatrix|Vmatrix|matrix)\}"
+                  r"(.*?)\\end\s*\{\1\}", repl, s, flags=re.S)
+
+def _read_latex_group(s, i):
+    """从 i 处读取一个 LaTeX {...} 分组，返回 (内部文本, 结束后下标)；失败返回 (None, i)。"""
+    n = len(s)
+    while i < n and s[i].isspace():
+        i += 1
+    if i >= n or s[i] != "{":
+        return None, i
+    depth = 0
+    start = i + 1
+    j = i
+    while j < n:
+        if s[j] == "{":
+            depth += 1
+        elif s[j] == "}":
+            depth -= 1
+            if depth == 0:
+                return s[start:j], j + 1
+        j += 1
+    return None, i
+
+
+def _convert_frac_sqrt(s):
+    """递归转换 \\frac 与 \\sqrt，直到任意嵌套都稳定处理。
+
+    先处理命令本身，再递归处理分子/分母/根号内部，避免嵌套花括号导致
+    外层 frac 匹配不到、最后把命令名当成普通文本残留（如 frac√22）。
+    """
+    out = []
+    i = 0
+    n = len(s)
+    while i < n:
+        mf = re.match(r"\\(?:d|t|c)?frac(?![A-Za-z])", s[i:])
+        if mf:
+            j = i + len(mf.group(0))
+            num, j2 = _read_latex_group(s, j)
+            if num is not None:
+                den, j3 = _read_latex_group(s, j2)
+                if den is not None:
+                    out.append("(" + _convert_frac_sqrt(num) + ")/("
+                               + _convert_frac_sqrt(den) + ")")
+                    i = j3
+                    continue
+        ms = re.match(r"\\sqrt(?![A-Za-z])", s[i:])
+        if ms:
+            j = i + len(ms.group(0))
+            while j < n and s[j].isspace():
+                j += 1
+            index = None
+            if j < n and s[j] == "[":
+                k = s.find("]", j + 1)
+                if k != -1:
+                    index = s[j + 1:k].strip()
+                    j = k + 1
+            inner, j2 = _read_latex_group(s, j)
+            if inner is not None:
+                conv = _convert_frac_sqrt(inner)
+                if index:
+                    out.append("∛" if index == "3" else ("√[" + index + "]"))
+                else:
+                    out.append("√")
+                if _is_single_latex_atom(conv):
+                    out.append(conv)
+                else:
+                    out.append("(" + conv + ")")
+                i = j2
+                continue
+        out.append(s[i])
+        i += 1
+    return "".join(out)
+
 
 def clean_latex(text):
     # None/空 安全返回空串，与 extract_final 口径一致，避免输出字符串 "None"
     s = str(text or "")
+    # 矩阵环境先转成统一的 [a,b;c,d]，再剥其它环境名（否则 & 与 \\ 会残留）
+    s = _convert_matrix_envs(s)
     # 环境包裹：\begin{cases}...\end{cases} 直接去掉环境名，避免残留 begin/end
     s = re.sub(r"\\begin\s*\{[^{}]*\}|\\end\s*\{[^{}]*\}", " ", s)
     # 换行命令 \\ 先变成中文分号（LaTeX 表格/分段）
     s = s.replace("\\\\", "；")
-    # 分式 \frac{a}{b} / \dfrac / \tfrac -> (a)/(b)（循环处理嵌套）
-    # 每次替换都减少一个匹配，上限仅为防意外的保险，匹配耗尽即 break，可处理任意数量
-    for _ in range(100000):
-        m = re.search(r"\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}", s)
-        if not m:
-            break
-        s = s[:m.start()] + "(" + m.group(1) + ")/(" + m.group(2) + ")" + s[m.end():]
+    # 分式/根式递归转换：先处理命令再递归内部，避免嵌套时漏掉外层 frac。
+    # \frac{a}{b} -> (a)/(b)，\sqrt{x} -> √x，\sqrt[3]{x} -> ∛x。
+    s = _convert_frac_sqrt(s)
     # 无括号简写 \frac12 -> (1)/(2)（标准花括号形式已在上面循环处理）
     s = re.sub(r"\\[dt]?frac\s*([A-Za-z0-9.]+)([A-Za-z0-9.]+)", r"(\1)/(\2)", s)
-    # 平方根 \sqrt{x} -> √x；\sqrt[3]{x} -> 3√x（保留根指数）
-    for _ in range(100000):
-        m = re.search(r"\\sqrt\s*(?:\[([^\]]*)\])?\s*\{([^{}]*)\}", s)
-        if not m:
-            break
-        root = (m.group(1).strip() + "√") if m.group(1) else "√"
-        s = s[:m.start()] + root + m.group(2) + s[m.end():]
     # 字体/文本命令：只保留花括号里的内容（\mathrm{d}x -> dx）
+    s = re.sub(r"\\operatorname\*", r"\\operatorname", s)
     for _ in range(100000):
         m = re.search(r"\\(?:mathrm|mathbf|mathit|mathsf|operatorname|text(?:bf|it|rm)?)\s*\{([^{}]*)\}", s)
         if not m:
             break
         s = s[:m.start()] + m.group(1) + s[m.end():]
-    # 盒子、文本、帽子、横线、括号
+    # 盒子、文本、帽子、横线、括号、向量
     s = re.sub(r"\\boxed\s*\{([^{}]*)\}", r"\1", s)
     s = re.sub(r"\\text\s*\{([^{}]*)\}", r"\1", s)
-    s = re.sub(r"\\(?:hat|bar|overline|underline)\s*\{([^{}]*)\}", r"\1", s)
+    s = re.sub(r"\\(?:hat|bar|overline|underline|vec)\s*\{([^{}]*)\}", r"\1", s)
+    # 二项式系数 -> C(n,k)
+    s = re.sub(r"\\(?:d|t)?binom\s*\{([^{}]*)\}\s*\{([^{}]*)\}",
+               r"C(\1,\2)", s)
     s = s.replace("\\left", "").replace("\\right", "")
+    # 函数命令前若紧贴字母/数字/右括号（如 a\cos x、\frac{1}{3}\cos 3x），先补空格，
+    # 否则直接替换会粘成 acosx 这类新变量，改变原式含义。
+    s = re.sub(
+        r"(?<=[A-Za-z0-9\)\]\}])(?=\\(?:ln|sin|cos|tan|cot|sec|csc|log|exp|lim)(?![A-Za-z]))",
+        " ",
+        s,
+    )
     # 符号/函数命令映射：长命令优先，避免 \leq 被 \le 抢先
     for cmd in sorted(LATEX_SYMBOL_MAP, key=len, reverse=True):
         s = s.replace(cmd, LATEX_SYMBOL_MAP[cmd])
+    # 偏导记号收紧：∂ f -> ∂f，便于 (∂f)/(∂x) 解析
+    s = re.sub(r"∂\s+", "∂", s)
+    # 指数花括号分组：e^{x+1} -> e^(x+1)，单原子 e^{x} -> e^x 保持既有输出
+    s = re.sub(
+        r"\^\s*\{([^{}]*)\}",
+        lambda m: ("°" if m.group(1).strip() == "°"
+                   else "^" + (
+                       m.group(1).strip()
+                       if (_is_single_latex_atom(m.group(1))
+                           or _is_simple_exp_term(m.group(1)))
+                       else "(" + m.group(1).strip() + ")")),
+        s,
+    )
     # 间距命令
     s = re.sub(r"\\[,;!:\s]", "", s)
     # 去掉公式定界符与 markdown 加粗
@@ -173,8 +299,9 @@ def clean_latex(text):
     s = re.sub(r"(-?\d+(?:\.\d+)?)/1(?!\d)", r"\1", s)
     # 负数字分子括号：(-a)/b -> -a/b
     s = re.sub(r"\(-(\d+)\)/", r"-\1/", s)
-    # 孤立的简单括号 (a) -> a；负向后顾保证不删除紧跟函数名的调用括号 exp(x)
-    s = re.sub(r"(?<![A-Za-z0-9_])\(([+\-]?\w+)\)(?![/\w])", r"\1", s)
+    # 孤立的简单括号 (a) -> a；负向后顾保证不删除紧跟函数名的调用括号 exp(x)，
+    # 以及导数记号 f'(x_0)、f''(x_0) 里的括号（去掉会让极值充分条件等规则失配）
+    s = re.sub(r"(?<![A-Za-z0-9_'√∛^])\(([+\-]?\w+)\)(?![/\w])", r"\1", s)
     # 多余的包裹括号（单分子/分母）简化
     s = re.sub(r"\s+", " ", s).strip()
     return s
@@ -237,9 +364,24 @@ def extract_final(text):
     s = str(text or "")
 
     def _clean_line(line):
-        # 去掉可能残留的“答案：”前缀，再按 # / 中文逗号/换行分多空逐个清洗
+        # 去掉可能残留的“答案：”前缀，再按 # / 括号外的中文逗号 / 换行分多空
         line = re.sub(r"^.*答案[：:]\s*", "", line).strip()
-        parts = re.split(r"[#\n]|，", line)
+        parts = []
+        buf = []
+        depth = 0
+        openers = "([{（【"
+        closers = ")]}）】"
+        for ch in line:
+            if ch in openers:
+                depth += 1
+            elif ch in closers and depth > 0:
+                depth -= 1
+            if ch in "#\n" or (ch == "，" and depth == 0):
+                parts.append("".join(buf))
+                buf = []
+            else:
+                buf.append(ch)
+        parts.append("".join(buf))
         cleaned = [clean_latex(p) for p in parts]
         cleaned = [c for c in cleaned if c and c not in ["**", "***"]]
         return "#".join(cleaned)

@@ -40,6 +40,14 @@ _FUNC_NAMES = {
     "arcsin", "arccos", "arctan", "arccot",
     "ln", "log", "exp",
 }
+# 裸函数名（无反斜杠、无括号）也必须是函数，不能拆成字母乘积。
+# 长名优先，并排除命令行里已经带反斜杠的写法（如 \sin）。
+_BARE_FUNC_RE = re.compile(
+    r"(?<![A-Za-z\\])("
+    r"arcsin|arccos|arctan|arccot|sinh|cosh|tanh|coth|"
+    r"sin|cos|tan|cot|sec|csc|ln|log|exp"
+    r")(?![A-Za-z])"
+)
 
 
 def _ensure_sympy():
@@ -106,6 +114,8 @@ def _prepare(text):
 
     s = re.sub(r"\\operatorname\s*\{([^{}]*)\}", _op, s)
     s = re.sub(r"\\mathrm\s*\{([^{}]*)\}", r"\1", s)
+    # 裸函数名（sin x、ln x 等）统一补成 \sin x，避免被当成字母乘积。
+    s = _BARE_FUNC_RE.sub(lambda m: "\\" + m.group(1), s)
     return s
 
 
@@ -275,6 +285,10 @@ class _Parser:
     def _power(self):
         base = self._atom()
         self._ws()
+        while self.i < self.n and self.s[self.i] == "!":
+            self.i += 1
+            base = sp.factorial(base)
+        self._ws()
         if self.i < self.n and self.s[self.i] == "^":
             self.i += 1
             exponent = self._factor()
@@ -377,10 +391,30 @@ class _Parser:
         return sp.Rational(token) if "." in token else sp.Integer(token)
 
     def _func_arg(self):
+        """函数参数只吸收紧邻的乘积，不越过外层显式运算符。
+
+        ``\\sin x / x`` 的参数是 x，而不是 sin(x/x)；括号内的 ``\\sin(x/2)``
+        仍由 ``_atom`` 的括号分支完整解析。
+        """
         self._ws()
         if self._peek_command() in _FUNC_NAMES:
             return self._atom()
-        return self._term(stop_at_func=True)
+        left = self._factor()
+        while True:
+            self._ws()
+            ch = self.s[self.i] if self.i < self.n else ""
+            if ch in ("*", "/", "+", "-"):
+                break
+            cmd = self._peek_command()
+            if cmd in ("cdot", "times", "div"):
+                break
+            if cmd in _FUNC_NAMES:
+                break
+            if not self._starts_factor():
+                break
+            right = self._factor()
+            left = left * right
+        return left
 
     def _func_value(self, name):
         self._ws()
@@ -435,7 +469,27 @@ def _extract_limit(stem):
         return None
     pos = _skip_ws_and_limits(s, m.end())
     if pos >= len(s) or s[pos] != "_":
-        return None
+        # 兼容省略下标的常见重要极限写法（\lim \tan x/x）；只在出现标准
+        # 零比零原子时按 x→0 处理，普通无下标极限仍交回模型。
+        rest = s[pos:]
+        if not re.search(r"sin|tan|arcsin|ln|e\^|exp", rest):
+            return None
+        cuts = ["=", "＝", "的值为", "值为", "的极限", "等于", "选项", "只输出", "确定就"]
+        cut_at = len(rest)
+        for pat in cuts:
+            idx = rest.find(pat)
+            if idx >= 0:
+                cut_at = min(cut_at, idx)
+        blank = re.search(r"[_＿]{2,}", rest)
+        if blank:
+            cut_at = min(cut_at, blank.start())
+        line_opt = re.search(r"\n\s*[A-DＡ-Ｄ][\.、:：)）]", rest)
+        if line_opt:
+            cut_at = min(cut_at, line_opt.start())
+        expr_text = rest[:cut_at].strip().rstrip("。，；;,. \t\r\n")
+        if not expr_text:
+            return None
+        return expr_text, "x", "0", None
     pos += 1
     while pos < len(s) and s[pos].isspace():
         pos += 1
@@ -705,6 +759,7 @@ class _WorkerPool:
     def __init__(self, command=None):
         self._command = list(command) if command is not None else None
         self._slot = None
+        self._standby = None
         self._start_lock = threading.Lock()
         self._service_lock = threading.Lock()
         self._closing = False
@@ -790,32 +845,73 @@ class _WorkerPool:
                 slot.ready.set()
             slot.q.put({"__dead": True})
 
+    @staticmethod
+    def _usable(slot):
+        return slot is not None and not slot.dead.is_set() and slot.proc.poll() is None
+
+    def _ensure_standby_locked(self):
+        if self._closing or self._disabled:
+            return None
+        slot = self._standby
+        if self._usable(slot):
+            return slot
+        if slot is not None:
+            self._standby = None
+            self._kill(slot)
+        self._standby = self._spawn_locked()
+        return self._standby
+
     def ensure_started(self):
         with self._start_lock:
             if self._closing or self._disabled:
                 return None
             slot = self._slot
-            if slot is not None and not slot.dead.is_set() and slot.proc.poll() is None:
-                return slot
-            if slot is not None:
-                self._slot = None
-                self._kill(slot)
-            slot = self._spawn_locked()
-            self._slot = slot
+            if not self._usable(slot):
+                if slot is not None:
+                    self._slot = None
+                    self._kill(slot)
+                standby = self._standby
+                if self._usable(standby):
+                    # 上一次 kill/异常退出时，已预热的 spare 直接顶上。
+                    self._standby = None
+                    self._slot = standby
+                    slot = standby
+                else:
+                    slot = self._spawn_locked()
+                    self._slot = slot
+            self._ensure_standby_locked()
             return slot
 
-    def warmup(self, timeout=5.0):
+    def warmup(self, timeout=5.0, include_standby=True):
+        started = time.perf_counter()
+        limit = max(0.0, float(timeout))
         slot = self.ensure_started()
         if slot is None or slot.unavailable:
             return False
-        if not slot.ready.wait(max(0.0, float(timeout))):
+        if not slot.ready.wait(limit):
             return False
-        return not slot.unavailable and slot.proc.poll() is None
+        if not self._usable(slot) or slot.unavailable:
+            return False
+        if include_standby:
+            with self._start_lock:
+                standby = self._standby
+            if standby is not None and not standby.unavailable:
+                remaining = max(0.0, limit - (time.perf_counter() - started))
+                if not standby.ready.wait(remaining):
+                    return False
+                if not self._usable(standby) or standby.unavailable:
+                    return False
+        return True
 
     def _invalidate(self, slot, restart=True):
         with self._start_lock:
             if self._slot is slot:
                 self._slot = None
+                standby = self._standby
+                if (not self._closing and not self._disabled
+                        and self._usable(standby)):
+                    self._standby = None
+                    self._slot = standby
         self._kill(slot)
         if restart and not self._closing and not self._disabled:
             threading.Thread(target=self.ensure_started, daemon=True,
@@ -824,9 +920,11 @@ class _WorkerPool:
     def close(self):
         with self._start_lock:
             self._closing = True
-            slot = self._slot
+            slots = [self._slot, self._standby]
             self._slot = None
-        self._kill(slot)
+            self._standby = None
+        for slot in slots:
+            self._kill(slot)
 
     def request(self, payload, timeout):
         started = time.perf_counter()
@@ -886,10 +984,11 @@ class _WorkerPool:
 _POOL = _WorkerPool()
 atexit.register(_POOL.close)
 if __name__ != "__main__" and not os.environ.get("OCS_LIMIT_NO_PREWARM"):
-    # 进程导入时后台预热；worker 自身不递归起 worker。
+    # 进程导入时就把 worker（含 sympy 与 round8 子模块）预热好；worker 自身不递归起 worker。
     # OCS_LIMIT_NO_PREWARM=1 供其他常驻 worker 复用解析器时避免嵌套再起一个 limit worker。
     try:
         _POOL.ensure_started()
+        _POOL.warmup(10.0)
     except Exception:
         pass
 
@@ -902,6 +1001,55 @@ def _run_worker(payload, timeout):
 def warmup(timeout=5.0):
     """等待常驻 worker 就绪（测试用；生产在导入时后台预热，不阻塞）。"""
     return _POOL.warmup(timeout)
+
+
+def compute_round8_local(q):
+    """worker 内执行第八轮计算；结果必须 JSON 化。"""
+    try:
+        import round8_extra
+        result = round8_extra.compute(q)
+    except Exception:
+        return {"ok": False, "value": None, "reason": "round8_error"}
+    if not isinstance(result, dict) or not result.get("ok"):
+        return {"ok": False, "value": None, "reason": "round8_none"}
+    if "judge" in result:
+        return {"ok": True, "judge": bool(result.get("judge")), "reason": "ok"}
+    return {"ok": True, "value": result.get("value"), "reason": "ok"}
+
+
+def solve_round8(q, timeout=DEFAULT_TIMEOUT):
+    """第八轮安全入口：复用常驻 sympy worker，硬超时。"""
+    started = time.perf_counter()
+    if len(str(q or "")) > MAX_TEXT_LEN:
+        return {"ok": False, "value": None, "reason": "too_long"}
+    try:
+        budget = min(max(float(timeout), 0.05), MAX_TIMEOUT)
+    except (TypeError, ValueError):
+        budget = DEFAULT_TIMEOUT
+    payload = {"kind": "round8", "q": str(q or "")}
+    result = _run_worker(payload, budget)
+    # 冷启动或超时重建时，worker 可能正在导入 sympy/预热。首请求只等
+    # 0.25s 就返回 warming；这里必须在剩余预算内等到 ready，不能固定
+    # 1.5s 后放弃，否则重建后的相邻两题会误返回 None。
+    for _ in range(3):
+        if result.get("reason") != "warming":
+            break
+        remaining = budget - (time.perf_counter() - started)
+        if remaining <= 0:
+            break
+        try:
+            ready = _POOL.warmup(remaining, include_standby=False)
+        except Exception:
+            ready = False
+        if not ready:
+            break
+        remaining = budget - (time.perf_counter() - started)
+        if remaining <= 0:
+            break
+        result = _run_worker(payload, remaining)
+    result.setdefault("value", None)
+    result["elapsed_ms"] = int((time.perf_counter() - started) * 1000)
+    return result
 
 
 def solve_limit(stem, options=None, content=None, timeout=DEFAULT_TIMEOUT):
@@ -931,6 +1079,19 @@ def _worker_main():
         out.write((json.dumps({"ready": False, "reason": "sympy_missing"}) + "\n").encode("utf-8"))
         out.flush()
         return
+    # 让 round8_extra 里的 `from limit_extra import parse_formula` 命中当前
+    # __main__ 模块，避免在 worker 内再导入一份 limit_extra 甚至嵌套起 worker。
+    try:
+        sys.modules.setdefault("limit_extra", sys.modules[__name__])
+    except Exception:
+        pass
+    # 先预热 sympy 的 limit/integrate/dsolve/series 等子模块，再宣告 ready，
+    # 使用户第一次提问不会因 worker 冷启动得到 warming/None。
+    try:
+        import round8_extra
+        round8_extra.prewarm()
+    except Exception:
+        pass
     out.write((json.dumps({"ready": True}) + "\n").encode("utf-8"))
     out.flush()
     for raw in sys.stdin.buffer:
@@ -939,8 +1100,11 @@ def _worker_main():
             continue
         try:
             payload = json.loads(raw.decode("utf-8"))
-            result = solve_local(payload.get("stem", ""), payload.get("options"),
-                                 payload.get("content"))
+            if payload.get("kind") == "round8":
+                result = compute_round8_local(payload.get("q", ""))
+            else:
+                result = solve_local(payload.get("stem", ""), payload.get("options"),
+                                     payload.get("content"))
         except Exception:
             result = {"ok": False, "answer": None, "reason": "worker_internal_error"}
         try:
@@ -951,7 +1115,7 @@ def _worker_main():
 
 
 __all__ = ["DEFAULT_TIMEOUT", "LimitParseError", "parse_formula", "solve_limit",
-           "solve_local", "warmup"]
+           "solve_local", "solve_round8", "warmup"]
 
 
 if __name__ == "__main__":

@@ -16,15 +16,33 @@ import re
 __all__ = ["opt_frac", "num_in_text", "div_int_quotient", "map_value_to_option"]
 
 
+MINUS_CHARS = "\u2212\u2013\u2014\uff0d"
+
+
+def _norm_sign(s):
+    for ch in MINUS_CHARS:
+        s = s.replace(ch, "-")
+    return s
+
+
 def opt_frac(s):
     """把选项文本解析成数值：支持 "8/9"、"1/12"、"3"、"-0.125"；非数值（∞/文字）返回 None。"""
-    s = str(s).strip().replace(" ", "")
+    s = _norm_sign(str(s).strip().replace(" ", ""))
     m = re.fullmatch(r"(-?\d+)\s*/\s*(\d+)", s)
     if m:
         d = int(m.group(2))
         return (int(m.group(1)) / d) if d else None
     if re.fullmatch(r"-?\d+(?:\.\d+)?", s):
         return float(s)
+    ms = re.fullmatch(
+        r"(-?\d+(?:\.\d+)?)(?:[eE]([+-]?\d+)|[×*]10\^\{?([+-]?\d+)\}?)",
+        s,
+    )
+    if ms:
+        try:
+            return float(ms.group(1)) * 10 ** int(ms.group(2) or ms.group(3))
+        except (TypeError, ValueError, OverflowError):
+            return None
     return None
 
 
@@ -32,15 +50,73 @@ def num_in_text(s):
     """从带单位/文字的选项里抽数值：先试分数 a/b，再抽首个数字（含小数）。
 
     用于 "24 N"、"12.5 m/s" 这类 opt_frac 解析不了的带单位选项。
+    代数表达式（x^3、2x+5、y=1 等）、符号/常数/根式（√2/2、π/2、2π、ln2）
+    不是带单位数值，直接放弃，避免把指数/下标里的数字误当成选项数值。
     """
-    t = str(s).replace(" ", "")
+    t = str(s).strip().strip("$").replace(" ", "")
+    t = _norm_sign(t)
+    if not t:
+        return None
+    # 科学计数法优先识别；同时确保它后面只能是单位，不能接代数式。
+    ms = re.search(
+        r"(-?\d+(?:\.\d+)?)(?:[eE]([+-]?\d+)|[×*]10\s*\^\s*\{?\s*([+-]?\d+)\s*\}?)",
+        t,
+    )
+    if ms:
+        suffix = t[ms.end():]
+        if (re.search(r"\d", suffix)
+                or re.search(r"[\^_=√∛∜πΠ∞]", suffix)
+                or re.search(r"(?i)(sin|cos|tan|log|ln|exp)", suffix)):
+            return None
+        try:
+            return float(ms.group(1)) * 10 ** int(ms.group(2) or ms.group(3))
+        except (TypeError, ValueError, OverflowError):
+            return None
+    # LaTeX 分数选项：\frac{1}{2}、\dfrac{3}{2} 等。分子/分母必须是纯数值，
+    # 含 π、根式、变量或其它运算时放弃，绝不能只抽其中某个数字。
+    if re.search(r"\\(?:d|t)?frac(?![A-Za-z])", t):
+        mfrac = re.fullmatch(
+            r"(-?)\\[dt]?frac\s*\{(-?\d+(?:\.\d+)?)\}\s*\{(\d+(?:\.\d+)?)\}\s*(.*)",
+            t,
+        )
+        if not mfrac:
+            return None
+        den = float(mfrac.group(3))
+        if den == 0:
+            return None
+        # 后面只允许不带数字的单位/文字，避免把多个分式或代数式硬算成一个数。
+        # 同时拒绝 π/pi、根式、LaTeX 命令等非单位尾巴，避免把 \frac{1}{2}\pi
+        # 误当成 0.5；普通单位（如 kg）仍保留。
+        suffix = mfrac.group(4)
+        if re.search(r"\d", suffix):
+            return None
+        if re.search(r"[πΠ√∛∜∞]|\\|(?i:pi|sqrt)", suffix):
+            return None
+        val = float(mfrac.group(2)) / den
+        return -val if mfrac.group(1) == "-" else val
+    if ("=" in t
+            or re.search(r"(?<![A-Za-z])[xyz](?![A-Za-z])", t)
+            or re.search(r"[\^_]", t)
+            or re.search(r"[πΠ√∛∜∞]", t)
+            or "\\" in t
+            or re.search(r"(?i)(sin|cos|tan|log|ln|exp)", t)):
+        return None
     mf = re.search(r"(-?\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)", t)
     if mf:
         den = float(mf.group(2))
-        if den:
-            return float(mf.group(1)) / den
+        if not den:
+            return None
+        suffix = t[mf.end():]
+        if re.search(r"\d", suffix):
+            return None
+        return float(mf.group(1)) / den
     m = re.search(r"-?\d+(?:\.\d+)?", t)
-    return float(m.group(0)) if m else None
+    if not m:
+        return None
+    suffix = t[m.end():]
+    if re.search(r"\d", suffix):
+        return None
+    return float(m.group(0))
 
 
 def div_int_quotient(stem, options):
@@ -118,6 +194,15 @@ def map_value_to_option(value, options):
                 fopt = num_in_text(o)
                 if fopt is not None and abs(fopt - vnum) <= 6e-3 * max(1.0, abs(fopt), abs(vnum)):
                     hits.append(chr(65 + i))
+            if len(hits) == 1:
+                return hits[0]
+    # 文字选项（如单调性"有增有减"、拐点个数"有两个拐点"）：去掉空白后精确匹配，
+    # 仍要求唯一命中，零个或多个一律放弃。
+    if isinstance(value, str):
+        vtxt = re.sub(r"\s+", "", value).strip("$")
+        if vtxt:
+            hits = [chr(65 + i) for i, o in enumerate(options)
+                    if re.sub(r"\s+", "", str(o)).strip("$") == vtxt]
             if len(hits) == 1:
                 return hits[0]
     return None

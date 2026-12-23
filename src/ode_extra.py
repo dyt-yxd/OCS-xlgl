@@ -8,10 +8,52 @@
 只在结构特征唯一命中时出字母，0 或多个匹配放弃（返回 None）。
 """
 import re
+from fractions import Fraction
 
 
 def _norm(s):
-    return str(s).replace(" ", "")
+    s = str(s).replace(" ", "")
+    for ch in "\u2212\u2013\u2014\uff0d":
+        s = s.replace(ch, "-")
+    return s.replace("·", "*")
+
+
+def _exp_option(s):
+    """把选项解析成 (e 的 x 系数, 常数偏移)；非 C e^(kx)+b 结构返回 None。"""
+    s = _norm(s)
+    s = re.sub(r"(?i)exp\s*\(", "e^(", s)
+    s = re.sub(r"e\s*\^\s*\{([^{}]*)\}", r"e^(\1)", s)
+    m = re.search(
+        r"e\s*\^\s*\(\s*([^()]+)\s*\)|e\s*\^\s*([+-]?(?:\d+(?:\.\d+)?)?x)",
+        s,
+    )
+    if not m:
+        return None
+    exp = (m.group(1) or m.group(2) or "").strip()
+    me = re.fullmatch(r"([+-]?\d*(?:\.\d+)?)\s*\*?\s*x", exp)
+    if not me:
+        return None
+    raw = me.group(1)
+    if raw in ("", "+"):
+        k = Fraction(1)
+    elif raw == "-":
+        k = Fraction(-1)
+    else:
+        try:
+            k = Fraction(raw)
+        except (TypeError, ValueError):
+            return None
+    prefix = s[:m.start()]
+    if not re.search(r"C\d*\*?$", prefix):
+        return None
+    rest = s[m.end():]
+    if rest == "":
+        off = Fraction(0)
+    elif re.fullmatch(r"[+-]\d+", rest):
+        off = Fraction(int(rest))
+    else:
+        return None
+    return k, off
 
 
 def ode_letter(content, options):
@@ -27,24 +69,25 @@ def ode_letter(content, options):
                 hits.append(chr(65 + i))
         return hits[0] if len(hits) == 1 else None
 
-    # 一阶 y' = a y，可选常数项 b
-    m1 = re.search(r"y'=(-?\d+)y(?:([+-]\d+))?", q)
+    # 一阶 y' = a y + b，特解为 -b/a（b 缺省即 0）
+    m1 = re.search(r"y'=([+-]?\d*)y(?:([+-]\d+))?", q)
     if not m1:
         return None
-    a = int(m1.group(1))
-    b = m1.group(2)
-    exp_part = "e^(%sx)" % a if a >= 0 else "e^(-%sx)" % (-a)
+    raw_a = m1.group(1)
+    if raw_a in ("", "+"):
+        a = Fraction(1)
+    elif raw_a == "-":
+        a = Fraction(-1)
+    else:
+        a = Fraction(int(raw_a))
+    b = Fraction(int(m1.group(2))) if m1.group(2) else Fraction(0)
+    target = -b / a
     hits = []
     for i, o in enumerate(options):
-        s = _norm(o)
-        if exp_part not in s:
+        parsed = _exp_option(o)
+        if parsed is None:
             continue
-        if b is not None:
-            # 带常数项：通解恒以 -1 结尾
-            if s.endswith("-1"):
-                hits.append(chr(65 + i))
-        else:
-            # 齐次：不含偏移常数（结尾不是 -1/+1）
-            if not re.search(r"[+-]1$", s):
-                hits.append(chr(65 + i))
+        k, off = parsed
+        if k == a and off == target:
+            hits.append(chr(65 + i))
     return hits[0] if len(hits) == 1 else None

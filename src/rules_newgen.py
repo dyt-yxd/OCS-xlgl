@@ -591,6 +591,43 @@ def ng_math(content, opts_list):
     def first_nums():
         return [int(x) for x in re.findall(r"\d+", _stemline)]
 
+    def integral_poly_answer():
+        """解析带真实上下限的 ∫ a x^b dx；上下限不明或不定积分返回 None。"""
+        from fractions import Fraction as _F
+        if "不定积分" in content:
+            return None
+        bounds = None
+        for pat in (
+                r"∫\s*_\s*\{?\s*(-?\d+(?:/\d+)?)\s*\}?\s*\^\s*\{?\s*(-?\d+(?:/\d+)?)\s*\}?",
+                r"∫\s*[（(]?\s*(-?\d+(?:/\d+)?)\s*→\s*(-?\d+(?:/\d+)?)\s*[）)]?",
+                r"∫\s*\[\s*(-?\d+(?:/\d+)?)\s*,\s*(-?\d+(?:/\d+)?)\s*\]",
+                r"∫\s*从\s*(-?\d+(?:/\d+)?)\s*到\s*(-?\d+(?:/\d+)?)",
+                r"∫\s*[（(]\s*(-?\d+(?:/\d+)?)\s*[,，]\s*(-?\d+(?:/\d+)?)\s*[）)]",
+        ):
+            mb = re.search(pat, content)
+            if mb:
+                bounds = (_F(mb.group(1)), _F(mb.group(2)))
+                break
+        if bounds is None:
+            mb = re.search(r"在区间\s*\[\s*(-?\d+(?:/\d+)?)\s*,\s*(-?\d+(?:/\d+)?)\s*\]", content)
+            if mb:
+                bounds = (_F(mb.group(1)), _F(mb.group(2)))
+        if bounds is None:
+            return None
+        mi = re.search(
+            r"∫[^∫]*?(\d*)\s*x(?:\s*\^\s*\{?\s*(\d+)\s*\}?)?\s*dx", content)
+        if not mi:
+            return None
+        a = _F(int(mi.group(1))) if mi.group(1) else _F(1)
+        k = int(mi.group(2)) if mi.group(2) else 1
+        lo, hi = bounds
+        f = a * (hi ** (k + 1) - lo ** (k + 1)) / (k + 1)
+        cand = str(f.numerator) if f.denominator == 1 else "%d/%d" % (f.numerator, f.denominator)
+        r = ng_pick(opts_list, cand)
+        if r:
+            return r
+        return _map_value_to_option(str(float(f)), opts_list)
+
     # 3) 集合上二元关系个数 = 2^(n²)，选项可能写成 "2^(64)" 或完整大整数
     m = _NEWGEN_REL.search(content)
     if m:
@@ -665,18 +702,9 @@ def ng_math(content, opts_list):
         if 2 <= r <= 5 and n <= 20:
             return _map_value_to_option(str((r ** (n + 1) - 1) // (r - 1)), opts_list)
 
-    # 26) 定积分 ∫(0→1) a·x^b dx = a/(b+1)
-    # 纯公式兜底：uni_engine 走 sympy，并发下偶发解析失败会落到模型（实测 300 道丢 1 道）
-    m = re.search(r"∫\s*[（(]?\s*0\s*[→\-]\s*1\s*[）)]?\s*(\d+)\s*x\s*\^\s*(\d+)\s*dx", content)
-    if m:
-        from fractions import Fraction as _F
-        a, b = int(m.group(1)), int(m.group(2))
-        f = _F(a, b + 1)
-        cand = str(f.numerator) if f.denominator == 1 else "%d/%d" % (f.numerator, f.denominator)
-        r = ng_pick(opts_list, cand)
-        if r:
-            return r
-        r = _map_value_to_option(str(float(f)), opts_list)
+    # 26) 定积分 ∫_a^b A·x^k dx，按真实上下限计算；上下限不明/不定积分不猜
+    if "∫" in content:
+        r = integral_poly_answer()
         if r:
             return r
 
@@ -722,7 +750,7 @@ def ng_math(content, opts_list):
             r = _map_value_to_option(str((rr ** (nn + 1) - 1) // (rr - 1)), opts_list)
             if r:
                 return r
-    if "特征值" in content:
+    if re.search(r"特征值之和|迹|trace", content):
         m = re.search(r"矩阵\s*\|([^|]+)\|", content)
         if m:
             nums = re.findall(r"-?\d+", m.group(1))
@@ -746,17 +774,6 @@ def ng_math(content, opts_list):
             a, b = int(nums[0]), int(nums[1])
             r = _map_value_to_option(
                 str(_math.factorial(a + b) // (_math.factorial(a) * _math.factorial(b))), opts_list)
-            if r:
-                return r
-
-    if "∫" in content and "计算" in content:
-        m = re.search(r"(\d+)\s*x\s*\^\s*(\d+)\s*dx", content)
-        if m:
-            from fractions import Fraction as _F
-            a, b = int(m.group(1)), int(m.group(2))
-            f = _F(a, b + 1)
-            cand = str(f.numerator) if f.denominator == 1 else "%d/%d" % (f.numerator, f.denominator)
-            r = ng_pick(opts_list, cand)
             if r:
                 return r
 
@@ -790,18 +807,6 @@ def ng_math(content, opts_list):
         if mm:
             rr, nn = int(mm.group(1)), int(mm.group(2))
             r = _map_value_to_option(str((rr ** (nn + 1) - 1) // (rr - 1)), opts_list)
-            if r:
-                return r
-
-    # 定积分计算
-    if "∫" in content and "计算" in content:
-        m = re.search(r"(\d+)\s*x\s*\^\s*(\d+)\s*dx", content)
-        if m:
-            from fractions import Fraction as _F
-            a, b = int(m.group(1)), int(m.group(2))
-            f = _F(a, b + 1)
-            cand = str(f.numerator) if f.denominator == 1 else "%d/%d" % (f.numerator, f.denominator)
-            r = ng_pick(opts_list, cand)
             if r:
                 return r
 

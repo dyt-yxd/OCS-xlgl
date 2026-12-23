@@ -50,6 +50,16 @@ def _ensure_sympy():
 def _norm(s):
     """把题面写法转成 sympy 能解析的表达式；无法确定含义的写法直接抛异常让上层放弃。"""
     s = str(s)
+    # 优先复用 limit_extra 的白名单解析器：裸函数名、sin^2 x、\frac、e^{...}
+    # 等都能被正确识别；解析失败再走旧的字符串归一兜底。
+    try:
+        from limit_extra import parse_formula
+        probe = re.sub(r"\s*\+\s*C\s*$", "", s).replace("**", "^")
+        parsed = parse_formula(probe)
+        if parsed is not None:
+            return str(parsed)
+    except Exception:
+        pass
     # 乘号写法：× 以及中点 ·(U+00B7)/•(U+2022)/⋅(U+22C5)/∙(U+2219) 统一成 *
     s = (s.replace("²", "^2").replace("³", "^3").replace("π", "pi")
          .replace("×", "*").replace("·", "*").replace("•", "*")
@@ -236,7 +246,7 @@ def partial_letter(content, options=None):
         opts = [str(t) for t in options] if options else _get_options(content, options)
         if not opts or len(opts) < 2 or len(opts) > 6:
             return None
-        mb = re.search(r"z\s*=\s*(.+?)(?:[，,]|的全微分)", q)
+        mb = re.search(r"z\s*=\s*(.+?)(?=[，,;；]|的(?:全微分|偏导)|求|∂|$)", q)
         if not mb:
             return None
         loc = dict(_LOCALS)

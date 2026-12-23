@@ -89,7 +89,8 @@ try:
 except Exception:
     _review_math_solve = None
 from hard_code_eval import judge_verdict, hard_single_value
-from uni_engine import solve as uni_solve
+from uni_engine import (solve as uni_solve, solve_with_options as uni_solve_choice,
+                        format_scalar_answer)
 try:
     from eng_guard import solve as eng_solve, solve_blank as eng_blank
 except Exception:                                  # 英语守卫是可选模块，缺失不影响主流程
@@ -2840,17 +2841,17 @@ def _map_judge_to_option(flag, options):
     return hits[0] if len(hits) == 1 else None
 
 def _map_eigenpair_to_option(vals, options):
-    """两个特征值映射到“X 和 Y”形式的唯一选项；选项两个数字集合相等即匹配（顺序不限），
+    """两个/三个特征值映射到选项；选项数字集合相等即匹配（顺序不限），
     零个或多个匹配返回 None，不硬猜。若多个选项集合相同（如“2 和 3”与“3 和 2”这类
     仅顺序不同的等价项），用特征值返回顺序做二次消歧，有序完全一致的唯一项才取。"""
-    if not options:
+    if not options or not vals:
         return None
     target = [int(v) for v in vals]
     tset = set(target)
     set_hits = []
     for i, o in enumerate(options):
         nums = re.findall(r"-?\d+", str(o))
-        if len(nums) == 2 and set(int(n) for n in nums) == tset:
+        if len(nums) == len(target) and set(int(n) for n in nums) == tset:
             set_hits.append((i, [int(n) for n in nums]))
     if not set_hits:
         return None
@@ -3197,7 +3198,11 @@ def decide(content, qtype, img_meta=None):
             audit_hit(content, _pl2, "本地模板")
             return _pl2, "本地模板"
 
-    _uni = uni_solve(parse_question(content)[0])
+    _uni = uni_solve(_q0g)
+    if _uni is None:
+        _uni_opts = _extract_options(content)[1]
+        if _uni_opts:
+            _uni = uni_solve_choice(_q0g, _uni_opts)
     if _uni is not None:
         if "judge" in _uni:
             if "【判断题】" in content:
@@ -3207,10 +3212,14 @@ def decide(content, qtype, img_meta=None):
                 _uans = _map_judge_to_option(_uni["judge"], _extract_options(content)[1])
         elif "eigenvalues" in _uni:
             _uans = _map_eigenpair_to_option(_uni["eigenvalues"], _extract_options(content)[1])
-        elif "【填空题】" in content:
-            _uans = str(_uni["value"])
+        elif "【填空题】" in content or "【计算题】" in content:
+            _uans = format_scalar_answer(_uni["value"], content)
         else:
-            _uans = _map_value_to_option(_uni["value"], _extract_options(content)[1])
+            _uni_opts = _extract_options(content)[1]
+            # 无选项时没有可映射的 A/B/C/D；纯数值/标量结果直接按题干格式输出，
+            # 避免【计算题】之外的其他题型标签落进 _map_value_to_option 返回 None。
+            _uans = (_map_value_to_option(_uni["value"], _uni_opts)
+                     if _uni_opts else format_scalar_answer(_uni["value"], content))
         if _uans is not None:
             print(f"[大学引擎] 命中，答案 {_uans}")
             audit_hit(content, _uans, "大学引擎")

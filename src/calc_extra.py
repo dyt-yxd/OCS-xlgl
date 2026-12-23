@@ -11,6 +11,31 @@ import math
 import re
 from fractions import Fraction
 
+_MINUS_TRANS = str.maketrans("−–—－", "----")
+_SUP_TRANS = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺", "0123456789-+")
+_NUM = (r"[-−]?\d+(?:\.\d+)?"
+        r"(?:\s*[×xX*]\s*10\s*(?:\^\s*\{?\s*[+\-−]?\d+\s*\}?|[⁻⁺]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+)?"
+        r"|[eE]\s*[+\-−]?\d+)?")
+
+
+def _sci_num(text):
+    """解析 2×10^-6 / 2×10⁵ / 2e-6 / 普通数字，失败返回 None。"""
+    t = str(text).translate(_MINUS_TRANS)
+    t = re.sub(r"[⁻⁺]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+", lambda m: "^" + m.group(0).translate(_SUP_TRANS), t)
+    m = re.search(
+        r"(-?\d+(?:\.\d+)?)\s*(?:[×xX*]\s*10\s*(?:\^\s*\{?\s*([+-]?\d+)\s*\}?)?|[eE]\s*([+-]?\d+))?",
+        t)
+    if not m:
+        return None
+    try:
+        v = float(m.group(1))
+        exp = m.group(2) if m.group(2) is not None else m.group(3)
+        if exp is not None:
+            v *= 10.0 ** int(exp)
+        return v
+    except Exception:
+        return None
+
 
 def _frac(x):
     """Fraction / 数值 -> 输出字符串：整数优先，否则分数 a/b，再否则 4 位小数。"""
@@ -297,8 +322,8 @@ def os_page_faults(q):
 # 4. 概率与离散
 # ----------------------------------------------------------------------
 def series_radius(q):
-    """幂级数 Σ(a^n·x^n) 的收敛半径 R=1/a：题干明确问"收敛半径"、只认正整数底数，
-    解析不出唯一底数返回 None 交模型，不硬猜。"""
+    """幂级数 Σ(a^n·x^(kn)) 的收敛半径 R=a^(-1/k)。
+    只接受能精确认出 x 指数倍数的整数底数；解析不了返回 None。"""
     if "收敛半径" not in q:
         return None
     m = re.search(r"(\d+)\s*\^\s*n", q)
@@ -307,7 +332,17 @@ def series_radius(q):
     a = int(m.group(1))
     if a <= 0:
         return None
-    return "1/%d" % a
+    mx = re.search(r"x\s*\^\s*\{?\s*\(?\s*(\d*)\s*n\s*\)?\s*\}?", q)
+    k = int(mx.group(1)) if mx and mx.group(1) else 1
+    if k <= 0:
+        return None
+    if k == 1:
+        return "1/%d" % a
+    # a 必须是完全 k 次幂，才能给出精确整数半径
+    root = int(round(a ** (1.0 / k)))
+    if root <= 0 or root ** k != a:
+        return None
+    return "1/%d" % root if root != 1 else "1"
 
 
 def prob_cond(q):
@@ -375,13 +410,17 @@ def prob_z(q):
     sd = _dec(r"σ\s*=\s*(-?[\d.]+)", q)
     if sd is None:
         sd = _dec(r"标准差\s*(?:为|=)?\s*(-?[\d.]+)", q)
-    # N(μ, σ²) 紧凑格式兜底：第二个参数写法 2² 里的数字 2 即 σ
-    nm = re.search(r"N\s*\(\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*(?:²|\^2)?\s*\)", q)
+    # N(μ, σ²) 紧凑格式：第二个参数是方差；若写成 2²/2^2 则底数就是 σ。
+    nm = re.search(r"N\s*\(\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*(²|\^2)?\s*\)", q)
     if nm:
         if mu is None:
             mu = float(nm.group(1))
         if sd is None:
-            sd = float(nm.group(2))
+            base = float(nm.group(2))
+            if nm.group(3):
+                sd = base
+            elif base >= 0:
+                sd = math.sqrt(base)
     if None in (x, mu, sd) or sd == 0:
         return None
     return _frac((Fraction(str(x)) - Fraction(str(mu))) / Fraction(str(sd)))
@@ -400,12 +439,12 @@ def prob_variance(q):
     """离散分布列求方差 D(X)=E(X²)-E(X)²；概率和必须恰为 1，否则放弃。"""
     if not re.search(r"D\s*\(\s*X\s*\)|方差", q):
         return None
-    mv = re.search(r"取\s*([\d.\-、]+)\s*的概率", q)
-    mp = re.search(r"分别为\s*([\d./、]+)", q)
+    mv = re.search(r"取\s*([\d.\-、,，]+)\s*的概率", q)
+    mp = re.search(r"分别为\s*([\d./、,，]+)", q)
     if not mv or not mp:
         return None
-    vals = [Fraction(x) for x in mv.group(1).split("、") if x]
-    probs = [Fraction(x) for x in mp.group(1).split("、") if x]
+    vals = [Fraction(x) for x in re.split(r"[、,，]", mv.group(1)) if x]
+    probs = [Fraction(x) for x in re.split(r"[、,，]", mp.group(1)) if x]
     if len(vals) != len(probs) or len(vals) < 2 or sum(probs) != 1:
         return None
     ex = sum(v * p for v, p in zip(vals, probs))
@@ -417,11 +456,23 @@ def prob_variance(q):
 # 5. 计算机网络
 # ----------------------------------------------------------------------
 def net_hosts(q):
-    """每个子网可用主机数 = 2^(32-mask) - 2"""
+    """每个子网可用主机数 = 2^(32-mask) - 2；多前缀时只认划分后的目标前缀。"""
     if not re.search(r"可用(?:主机|IP|地址)", q):
         return None
-    p = _dec(r"/\s*(\d{1,2})", q, int)
-    if not p or not (1 <= p <= 30):
+    ps = [int(x) for x in re.findall(r"/\s*(\d{1,2})", q)]
+    if not ps:
+        return None
+    if len(ps) == 1:
+        p = ps[0]
+    else:
+        m = re.search(r"划分(?:成|为)?\s*/\s*(\d{1,2})", q)
+        if m:
+            p = int(m.group(1))
+        elif "划分" in q:
+            p = ps[-1]
+        else:
+            return None
+    if not (1 <= p <= 30):
         return None
     return str(2 ** (32 - p) - 2)
 
@@ -564,11 +615,16 @@ def comp_cpu_time(q):
         return None
     if not re.search(r"耗时|时间|执行一条", q):
         return None
-    mhz = _dec(r"主频\s*(?:为)?\s*([\d.]+)\s*M?Hz", q)
-    cyc = _dec(r"需\s*(\d+)\s*个\s*时钟周期", q, int) or _dec(r"(\d+)\s*个\s*时钟周期", q, int)
-    if not mhz or not cyc or mhz <= 0:
+    m = re.search(r"主频\s*(?:为)?\s*([\d.]+)\s*(GHz|MHz|kHz|Hz)", q)
+    if not m:
         return None
-    ns = cyc / (mhz * 1e6) * 1e9
+    freq = float(m.group(1))
+    unit = m.group(2)
+    freq *= {"GHz": 1e9, "MHz": 1e6, "kHz": 1e3, "Hz": 1.0}[unit]
+    cyc = _dec(r"需\s*(\d+)\s*个\s*时钟周期", q, int) or _dec(r"(\d+)\s*个\s*时钟周期", q, int)
+    if not freq or not cyc or freq <= 0:
+        return None
+    ns = cyc / freq * 1e9
     txt = ("%.2f" % ns).rstrip("0").rstrip(".")
     if txt in ("", "0"):
         return None
@@ -634,12 +690,20 @@ def phy_force(q):
 
 
 def phy_ek(q):
-    """Ek = mv^2/2"""
+    """Ek = mv^2/2；明确问变化/增至时算末初动能差。"""
     if "动能" not in q:
         return None
     m = _dec(r"质量\s*(?:为)?\s*([\d.]+)\s*kg", q) or _dec(r"m\s*=\s*([\d.]+)", q)
+    if m is None:
+        return None
+    if re.search(r"变化量|增加量|减少量|增至|变为|由\s*[\d.]+", q):
+        mm = re.search(r"(?:由|从)\s*([\d.]+)(?:\s*m/s)?\s*(?:增至|增加到|增大到|变为|减至|减少到|到)\s*([\d.]+)", q)
+        if not mm:
+            return None
+        v1, v2 = mm.group(1), mm.group(2)
+        return _frac(Fraction(str(m)) * (Fraction(str(v2)) ** 2 - Fraction(str(v1)) ** 2) / 2)
     v = _dec(r"速度\s*(?:为)?\s*([\d.]+)", q) or _dec(r"v\s*=\s*([\d.]+)", q)
-    if None in (m, v):
+    if v is None:
         return None
     return _frac(Fraction(str(m)) * Fraction(str(v)) ** 2 / 2)
 
@@ -723,31 +787,47 @@ def phy_pendulum(q):
 
 
 def phy_coulomb(q):
-    """库仑力 F = kq1q2/r^2"""
+    """库仑力 F = kq1q2/r^2；支持 ×10^n / 上标 / e 记法。"""
     if "库仑" not in q:
         return None
-    qs = re.findall(r"([\d.]+(?:e-?\d+)?)\s*C", q)
+    raw = re.findall(r"(" + _NUM + r")\s*C(?![A-Za-z])", q)
+    qs = [_sci_num(x) for x in raw]
+    qs = [x for x in qs if x is not None]
     r = _dec(r"相距\s*([\d.]+)\s*m", q)
     if len(qs) < 2 or r is None or float(r) == 0:
         return None
     k = 9e9
-    return "%.4g" % (k * float(qs[0]) * float(qs[1]) / float(r) ** 2)
+    return "%.4g" % (k * qs[0] * qs[1] / float(r) ** 2)
 
 
 def phy_gas(q):
-    """V = nRT/P"""
-    if "理想气体" not in q or "体积" not in q:
+    """理想气体 PV=nRT；按问句求压强或体积，缺所需量返回 None。"""
+    if "理想气体" not in q and not ("mol" in q and "K" in q and ("Pa" in q or "m³" in q)):
         return None
     n = _dec(r"([\d.]+)\s*mol", q)
     T = _dec(r"([\d.]+)\s*K", q)
     if None in (n, T):
         return None
-    mP = re.search(r"压强\s*([\d.]+)\s*×\s*10\s*[⁵5]", q)
-    P = 1.0e5
-    if mP:
-        P = float(mP.group(1)) * 1e5
+    mV = re.search(r"(" + _NUM + r")\s*m\s*(?:³|3|\^3)", q)
+    mP = re.search(r"(" + _NUM + r")\s*Pa", q)
+    V = _sci_num(mV.group(1)) if mV else None
+    P = _sci_num(mP.group(1)) if mP else None
+    if V is not None and V <= 0:
+        V = None
+    if P is not None and P <= 0:
+        P = None
+    ask_p = bool(re.search(r"求[^，。；;]{0,8}压强|压强\s*(?:约)?\s*(?:为|是)?\s*(?:多少|____)|压强约为|问.{0,4}压强", q))
+    ask_v = bool(re.search(r"求[^，。；;]{0,8}体积|体积\s*(?:约)?\s*(?:为|是)?\s*(?:多少|____)|体积约为|问.{0,4}体积", q))
+    if ask_p == ask_v:
+        return None
     R = 8.31
-    return "%.2f" % (float(n) * R * float(T) / P)
+    if ask_p:
+        if V is None:
+            return None
+        return "%.6g" % (float(n) * R * float(T) / V)
+    if P is None:
+        return None
+    return "%.6g" % (float(n) * R * float(T) / P)
 
 
 def phy_refract(q):

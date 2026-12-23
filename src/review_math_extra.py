@@ -95,18 +95,67 @@ def _option_expr(text, strip_dx=False, remove_c=True):
     return parse_formula(s)
 
 
-def _match_choice(value, options, require_c=False, strip_dx=False):
+def _match_choice(value, options, require_c=False, strip_dx=False, remove_c=True):
     if value is None or not options:
         return None
     hits = []
     for idx, opt in enumerate(options):
         if require_c and not _has_c(opt):
             continue
-        parsed = _option_expr(opt, strip_dx=strip_dx, remove_c=True)
+        parsed = _option_expr(opt, strip_dx=strip_dx, remove_c=remove_c)
         if parsed is None:
             continue
         try:
             if sp.simplify(parsed - value) == 0:
+                hits.append(idx)
+        except Exception:
+            continue
+    if len(hits) == 1:
+        return chr(65 + hits[0])
+    return None
+
+
+def _parse_f_derivative_option(text):
+    """解析 "2x f'(x^2)" 这类选项，返回 (外系数, f' 参数) 或 None。"""
+    s = _normalize_math_text(str(text or ""))
+    s = s.replace("·", " ").replace("×", " ")
+    s = re.sub(r"^\s*y\s*=\s*", "", s)
+    m = re.search(r"f\s*'\s*\(", s)
+    if not m:
+        return None
+    start = m.end()
+    depth = 1
+    i = start
+    while i < len(s) and depth:
+        if s[i] == "(":
+            depth += 1
+        elif s[i] == ")":
+            depth -= 1
+        i += 1
+    if depth:
+        return None
+    arg_text = s[start:i - 1]
+    if s[i:].strip():
+        return None
+    coef_text = s[:m.start()].strip()
+    coef_text = re.sub(r"[*·×]\s*$", "", coef_text).strip()
+    coef = _parse_expr(coef_text) if coef_text else sp.Integer(1)
+    arg = _parse_expr(arg_text)
+    if coef is None or arg is None:
+        return None
+    return coef, arg
+
+
+def _match_f_derivative_choice(derivative, inner, options):
+    hits = []
+    for idx, opt in enumerate(options):
+        parsed = _parse_f_derivative_option(opt)
+        if parsed is None:
+            continue
+        coef, arg = parsed
+        try:
+            if (sp.simplify(coef - derivative) == 0
+                    and sp.simplify(arg - inner) == 0):
                 hits.append(idx)
         except Exception:
             continue
@@ -460,7 +509,7 @@ def _solve_chain_rule(stem, options):
         return None
     answer = f"{_fmt(derivative)} * f'({_fmt(inner)})"
     if options:
-        letter = _match_choice(derivative, options)
+        letter = _match_f_derivative_choice(derivative, inner, options)
         if letter is None:
             return {"ok": False, "answer": None, "reason": "no_unique_option"}
         return {"ok": True, "answer": letter, "reason": "ok"}
@@ -498,6 +547,26 @@ def _solve_antiderivative_primitive(stem, options):
     value = _parse_expr(m.group(1))
     if value is None:
         return None
+    tail = stem[m.end():]
+    # 问“则 f(x)=”要求导；问“则 ∫f(x)dx= / 原函数”才求原函数并带 +C。
+    if re.search(r"∫|\\int|不定积分", tail):
+        mode = "integral"
+    elif re.search(r"f\s*\(", tail):
+        mode = "derivative"
+    else:
+        return None
+    x = sp.Symbol("x")
+    if mode == "derivative":
+        try:
+            out = sp.simplify(sp.diff(value, x))
+        except Exception:
+            return None
+        if options:
+            letter = _match_choice(out, options, remove_c=False)
+            if letter is None:
+                return {"ok": False, "answer": None, "reason": "no_unique_option"}
+            return {"ok": True, "answer": letter, "reason": "ok"}
+        return {"ok": True, "answer": _fmt(out), "reason": "ok"}
     if options:
         letter = _match_choice(value, options, require_c=True)
         if letter is None:
@@ -554,25 +623,49 @@ def _solve_first_derivative(stem, options):
     if "一阶导数" not in stem:
         return None
     x = sp.Symbol("x")
-    t = sp.Symbol("t")
     cased = re.search(r"\\begin\{cases\}(.*?)\\end\{cases\}", stem, re.S)
     if cased:
         body = cased.group(1).replace("&", " ").replace("\\\\", "，")
         stem = stem[:cased.start()] + " " + body + " " + stem[cased.end():]
+    # 去掉参数方程后的定义域条件，避免把 (a>0)/(t>0) 吃进 y 表达式。
+    stem = re.sub(r"[（(]\s*[A-Za-z]+\s*[<>]=?\s*-?\d+(?:\.\d+)?\s*[）)]", " ", stem)
     param = re.search(
-        r"x\s*=\s*(.+?)\s*[，,]\s*y\s*=\s*(.+?)\s*(?:\s+[（(][^（）()]*[）)])?\s*确定", stem)
+        r"x\s*=\s*(.+?)\s*[，,]\s*y\s*=\s*(.+?)"
+        r"(?=\s*(?:所|确定|的|函数|[，,。;]|$))", stem)
     if param:
         try:
             xexpr = _parse_expr(param.group(1))
             yexpr = _parse_expr(param.group(2))
             if xexpr is None or yexpr is None:
                 return None
-            value = sp.simplify(sp.diff(yexpr, t) / sp.diff(xexpr, t))
+            syms = xexpr.free_symbols | yexpr.free_symbols
+            if not syms:
+                return None
+            if len(syms) == 1:
+                p = next(iter(syms))
+            else:
+                # 参数方程中常带常数参数（如 x=a cos t, y=a sin t）；优先把
+                # 常见参数名当作求导变量，不能因为 a 也是符号就放弃。
+                cand = [v for v in syms if v.name in ("t", "θ", "theta", "τ", "s", "u")]
+                if len(cand) != 1:
+                    return None
+                p = cand[0]
+            dx = sp.diff(xexpr, p)
+            if sp.simplify(dx) == 0:
+                return None
+            value = sp.simplify(sp.diff(yexpr, p) / dx)
+            if value.has(sp.nan, sp.zoo, sp.oo, -sp.oo):
+                return None
         except Exception:
             return None
+        if options:
+            letter = _match_choice(value, options)
+            if letter is None:
+                return {"ok": False, "answer": None, "reason": "no_unique_option"}
+            return {"ok": True, "answer": letter, "reason": "ok"}
         return {"ok": True, "answer": _fmt(value), "reason": "ok"}
     cleaned = re.sub(r"\s*[（(]\s*x\s*[<>][^（）()]*[）)]\s*$", "", stem)
-    ym = re.search(r"y\s*=\s*(.+)$", cleaned)
+    ym = re.search(r"y\s*=\s*(.+?)(?=\s*[，,]\s*求|\s*求一阶导数|\s*。|$)", cleaned)
     if not ym:
         return None
     expr = _parse_expr(ym.group(1))
@@ -591,7 +684,7 @@ def _solve_first_derivative(stem, options):
 
 
 def _solve_tangent(stem, options):
-    if "切线" not in stem:
+    if "切线" not in stem and "法线" not in stem:
         return None
     m = re.search(r"曲线\s*(.+?)\s*在点\s*\(\s*(.+?)\s*,\s*(.+?)\s*\)", stem)
     if not m:
@@ -615,14 +708,36 @@ def _solve_tangent(stem, options):
             return None
         slope = sp.simplify(-fx.subs({x: x0, y: y0}) / denominator)
         line = sp.simplify(y0 + slope * (x - x0))
+        normal_slope = sp.simplify(-1 / slope) if sp.simplify(slope) != 0 else None
+        normal_line = (sp.simplify(y0 + normal_slope * (x - x0))
+                       if normal_slope is not None else None)
     except Exception:
         return None
+    is_normal = "法线" in stem
+    if "斜率" in stem:
+        value = normal_slope if is_normal else slope
+        if value is None:
+            return None
+        mode = "slope"
+    elif "方程" in stem or "切线" in stem or "法线" in stem:
+        value = normal_line if is_normal else line
+        if value is None:
+            return None
+        mode = "equation"
+    else:
+        return None
     if options:
-        letter = _match_choice(line, options)
+        if mode == "equation":
+            opts = [re.sub(r"^\s*y\s*=\s*", "", str(o)) for o in options]
+        else:
+            opts = options
+        letter = _match_choice(value, opts)
         if letter is None:
             return {"ok": False, "answer": None, "reason": "no_unique_option"}
         return {"ok": True, "answer": letter, "reason": "ok"}
-    return {"ok": True, "answer": "y = " + _fmt(line), "reason": "ok"}
+    if mode == "slope":
+        return {"ok": True, "answer": _fmt(value), "reason": "ok"}
+    return {"ok": True, "answer": "y = " + _fmt(value), "reason": "ok"}
 
 
 def _integrate(expr):
@@ -681,6 +796,12 @@ def _solve_integral_of_f(stem, options):
 
 
 def _solve_indefinite(stem, options):
+    # 定积分/带上下限的积分不得走不定积分分支，更不能输出 +C。
+    if (re.search(r"(?<!不)定积分", stem) or "区间" in stem or "上限" in stem or "下限" in stem
+            or re.search(r"∫\s*_", stem)
+            or re.search(r"(?:∫|\\int)\s*[\[（(]\s*-?[\d./]+\s*[,，]\s*-?[\d./]+\s*[\]）)]", stem)
+            or re.search(r"在\s*[\[（(].+?[\]）)]\s*上", stem)):
+        return None
     m = re.search(r"(?:\\int|∫)\s*(.+?)\s*(?:\\,)?d\s*x", stem)
     if not m:
         return None

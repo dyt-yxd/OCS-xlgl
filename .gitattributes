@@ -1,0 +1,6 @@
+# Windows cmd scripts: keep CRLF in repository blobs so GitHub raw/ZIP downloads run correctly.
+*.bat -text
+*.cmd -text
+# macOS / Unix launchers stay LF.
+*.command text eol=lf
+*.sh text eol=lf

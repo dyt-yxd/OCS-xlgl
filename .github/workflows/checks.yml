@@ -17,11 +17,10 @@ jobs:
       - name: 安装运行依赖
         run: pip install -r src/requirements.txt
       - name: 安装检查工具
-        run: pip install ruff
+        run: pip install ruff pytest
       - name: 语法检查
-        run: python -m compileall -q src install_wizard.py
+        run: python -m compileall -q src install_wizard.py wizard_server.py tools
       - name: 静态检查
-        run: ruff check src install_wizard.py
-
-  # 单元测试：公开仓不含测试目录（测试在私密开发仓里，依赖题库与记忆库），
-  # 因此这里只做语法与静态检查；带到公开仓之前不伪造一个"全绿"的 pytest。
+        run: ruff check src install_wizard.py wizard_server.py tools
+      - name: 公开仓单元测试
+        run: python -m pytest -q 测试/单元测试/test_wizard_server.py

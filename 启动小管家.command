@@ -10,8 +10,8 @@ if command -v python3 >/dev/null 2>&1; then
         echo
         echo "[启动失败] 退出码 $rc"
         echo "常见原因："
-        echo "  1) 缺少 Python 依赖 → 终端执行 python3 -m pip install -r 程序/requirements.txt 看报错"
-        echo "  2) 端口 8765/8770/8060 被占用 → 先双击 停止小管家.command 再重试"
+        echo "  1) 缺少 Python 依赖 → 终端执行 python3 -m pip install -r src/requirements.txt 看报错"
+        echo "  2) 端口 8765/8770/8060 被占用 → 先在控制台里点「停止」或关闭已打开的小管家窗口，再重试"
         echo "  3) 系统 Python 低于 3.8 → 装 python.org 版本后重试"
         read -n 1 -s -r -p "按任意键关闭窗口"
     fi

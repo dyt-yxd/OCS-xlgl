@@ -162,8 +162,10 @@ def _listen_now(port):
             continue
         # Windows：TCP  127.0.0.1:8765  0.0.0.0:0  LISTENING  92248
         # macOS：  tcp4  0  0  127.0.0.1.8770  *.*  LISTEN
-        if parts[1].endswith(":%d" % port) or parts[3].endswith(".%d" % port):
-            return True
+        # Windows/macOS 用冒号或点分隔，Linux netstat 为 127.0.0.1:PORT；逐列匹配避免平台差异
+        for token in parts[1:5]:
+            if token.endswith(":%d" % port) or token.endswith(".%d" % port):
+                return True
     return False
 
 

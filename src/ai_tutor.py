@@ -34,6 +34,11 @@ AI_KEYWORDS = (
     "专家系统", "计算机视觉", "机器视觉", "图像分割", "目标检测", "SLAM",
     "路径规划", "路径搜索", "A*算法", "启发式搜索", "机器人", "机械臂",
     "服务机器人", "工业机器人", "移动机器人", "扫地机器人",
+    "深度优先", "广度优先", "一致代价", "启发函数", "状态空间", "博弈树",
+    "极小极大", "Alpha-Beta", "剪枝", "不确定性推理", "贝叶斯公式", "贝叶斯网络",
+    "证据理论", "模糊推理", "模糊集合", "隶属度", "遗传算法", "蚁群", "粒子群",
+    "模拟退火", "群智能", "STRIPS", "位置编码", "多头注意力", "BERT", "GPT",
+    "预训练", "微调", "语义分割", "实例分割", "IoU", "mAP", "NMS", "边界框", "池化",
 )
 
 # 弱关键词：题干里出现“智能/机器”又带这些词时也纳入
@@ -64,7 +69,12 @@ GLOSSARY = (
     "权值共享、误差反向传播算法（BP 全称）、决策超平面（SVM）、聚类中心（K-means 的 K 值指聚类中心个数）、"
     "偏置量（不要单写偏置）、权重、源域、目标域、人类智能、机器智能、"
     "编码器、解码器、生成器、判别器、遗忘门、输入门、输出门、"
-    "智能体、环境、状态、奖励、动作、随机森林由多棵决策树组成。"
+    "智能体、环境、状态、奖励、动作、随机森林由多棵决策树组成；"
+    "盲目搜索、启发式搜索、可采纳启发函数、极小极大、Alpha-Beta 剪枝、"
+    "产生式规则、语义网络、框架、本体、贝叶斯网络、有向无环图、条件概率表、"
+    "证据理论、mass 函数、信任函数、似然函数、模糊集合、隶属度、"
+    "遗传算法、蚁群算法、粒子群算法、模拟退火、交叉验证、过拟合、欠拟合、正则化、偏差、方差、"
+    "自注意力、多头注意力、位置编码、目标检测、边界框、IoU、语义分割、实例分割。"
 )
 
 FACTS = (
@@ -93,6 +103,40 @@ FACTS = (
     "10. 智能问答系统按领域可划分为开放领域、特定领域、特定人问答、常用问题集自动问答。\n"
 )
 
+# 章节要点：覆盖待办清单 K1–K7，既给本地规则兜底，也给 DeepSeek 统一教材口径。
+CHAPTER_NOTES = (
+    "分章要点（按国内高校《人工智能导论》通用教材口径）：\n"
+    "一、搜索与博弈：状态空间由状态、算子、初始状态和目标条件构成；深度优先搜索用栈（递归），"
+    "不一定完备、不保证最优；广度优先搜索用队列逐层扩展，边代价相同时保证最优；一致代价搜索每次扩展代价最小节点。"
+    "A* 评价函数 f(n)=g(n)+h(n)；启发函数可采纳（不高估真实代价）时 A* 能找到最优路径；"
+    "极小极大搜索假设对手理性，Alpha-Beta 剪枝不改变搜索结果，只减少搜索节点、提高效率。\n"
+    "二、知识表示与专家系统：常见知识表示有谓词逻辑、产生式规则、语义网络、框架、本体；"
+    "产生式是 IF-THEN 规则，正向推理数据驱动，反向推理目标驱动；"
+    "专家系统由知识库、推理机、工作存储（综合数据库）、人机接口、解释器、知识获取组成，核心是知识库与推理机；"
+    "语义网络用节点表示概念/实体、有向弧表示关系；框架用槽和侧面表示属性及默认值。\n"
+    "三、不确定性推理：贝叶斯公式 P(H|E)=P(E|H)P(H)/P(E)；贝叶斯网络是有向无环图，"
+    "节点是随机变量，边表示条件依赖，用条件概率表（CPT）描述局部概率，联合分布可分解为各节点条件概率乘积；"
+    "证据理论用 mass 函数、信任函数 Bel 和似然函数 Pl 表示不确定证据并合成；"
+    "模糊集合用隶属度表示元素属于集合的程度，隶属度取值在 [0,1]，模糊推理含模糊化、模糊规则、模糊合成和去模糊化。\n"
+    "四、规划与群智能：规划可用状态空间搜索或目标栈；STRIPS 用前提条件、添加表、删除表描述动作；"
+    "遗传算法含种群、编码、适应度、选择、交叉、变异，不保证一定找到全局最优；"
+    "蚁群算法依靠信息素正反馈和启发信息，信息素会挥发；粒子群算法用个体极值 pBest 与全局极值 gBest 更新速度和位置；"
+    "模拟退火按 Metropolis 准则以一定概率接受较差解，用于跳出局部最优，温度逐步降低。\n"
+    "五、模型评估与机器学习：混淆矩阵含 TP、FP、FN、TN；准确率=(TP+TN)/(TP+FP+FN+TN)，"
+    "精确率=TP/(TP+FP)，召回率=TP/(TP+FN)，F1=2PR/(P+R)；ROC 横轴假正率 FPR、纵轴真正率 TPR，AUC 是 ROC 下面积；"
+    "类别不平衡时不能只看准确率；过拟合表现为训练误差小、测试误差大、方差大，欠拟合表现为训练误差大、偏差大；"
+    "L1 正则化产生稀疏权重，L2 正则化使权重平滑/衰减；Dropout、早停、数据增强、交叉验证可缓解过拟合；"
+    "Bagging 主要降低方差，Boosting 主要降低偏差。\n"
+    "六、Transformer 与注意力：自注意力用 Q、K、V，计算 softmax(QK^T/√d_k)V；"
+    "除以 √d_k 是缩放，防止点积过大导致 softmax 饱和和梯度消失；多头注意力在多个表示子空间并行计算注意力；"
+    "位置编码给序列注入顺序信息；Transformer 用编码器-解码器、残差连接和层归一化，不依赖 RNN 循环；"
+    "BERT 是双向编码器（掩码语言模型），GPT 是自回归解码器；预训练后可在下游任务微调。\n"
+    "七、计算机视觉与机器人：CNN 具有稀疏连接（局部连接）和权值共享，池化层通常无可训练参数；"
+    "图像分类输出类别，目标检测同时输出位置边界框和类别，语义分割做像素级分类，实例分割区分同类不同实例；"
+    "IoU 是预测框与真实框交集与并集之比，NMS 用于去除重复检测框，mAP 是目标检测常用评价指标；"
+    "机器人路径规划常用 Dijkstra、A*、RRT 等，SLAM 在未知或未知先验环境中同时定位与建图，回环检测减少累积误差。"
+)
+
 OUTPUT_RULES = {
     "judge": (
         "作答要求：先按定义核实陈述，不要因为句子没有问号就答错；"
@@ -119,6 +163,7 @@ def build_prompt(stem, options, kind):
         "你是《人工智能导论》课程的阅卷老师，严格按国内高校通用教材和题库标准答案作答。",
         GLOSSARY,
         FACTS,
+        CHAPTER_NOTES,
         OUTPUT_RULES[kind],
         "题目：" + str(stem or "").strip(),
     ]
@@ -219,6 +264,223 @@ def _find_letter(options, *keywords):
         if all(k in on for k in keywords):
             hits.append(chr(65 + i))
     return "".join(hits)
+
+
+# ---------------------------------------------------------------------------
+# K1–K7 本地确定性概念规则：题干/选项字面明确才出手，认不准返回 None 交 DeepSeek
+# ---------------------------------------------------------------------------
+def _option_texts(options):
+    if isinstance(options, dict):
+        return [str(options[k]) for k in sorted(options)]
+    return [str(o) for o in (options or [])]
+
+
+def _match_options(options, groups):
+    opts = _option_texts(options)
+    hits = []
+    for i, o in enumerate(opts):
+        on = _norm(o)
+        for grp in groups:
+            if isinstance(grp, str):
+                grp = (grp,)
+            if all(_norm(k) in on for k in grp):
+                hits.append(chr(65 + i))
+                break
+    return hits
+
+
+# (题干命中任一词, 题干任含一个上下文词, 目标选项关键词组)
+_SINGLE_RULES = (
+    (("专家系统",), ("组成", "包括", "核心", "部分"), (("知识库", "推理机"),)),
+    (("深度优先搜索",), ("采用", "使用", "数据结构", "实现"), (("栈",), ("堆栈",))),
+    (("广度优先搜索",), ("采用", "使用", "数据结构", "实现"), (("队列",),)),
+    (("一致代价搜索",), ("扩展", "选择", "数据结构", "节点", "结点"), (("优先队列",), ("最小代价",), ("代价最小",))),
+    (("语义网络",), ("节点", "结点", "表示", "组成", "关系"), (("节点", "关系"), ("结点", "关系"), ("有向图",), ("有向弧",))),
+    (("框架",), ("知识表示", "槽", "侧面"), (("槽",), ("槽", "侧面"))),
+    (("贝叶斯网络",), ("表示", "结构", "组成", "图"), (("有向无环图",), ("dag",), ("有向无环",))),
+    (("模糊",), ("隶属", "属于", "程度"), (("隶属度",), ("隶属函数",))),
+    (("遗传算法",), ("算子", "操作", "步骤"), (("选择", "交叉", "变异"),)),
+    (("蚁群",), ("信息", "正反馈", "传递"), (("信息素",), ("正反馈",))),
+    (("粒子群",), ("极值", "更新", "最优"), (("个体极值", "全局极值"), ("pbest", "gbest"), ("个体历史最优", "全局最优"))),
+    (("模拟退火",), ("接受", "准则", "概率"), (("概率",), ("metropolis",), ("一定概率",))),
+    (("alpha-beta", "alphabeta", "α-β"), ("剪枝", "作用", "优点", "说法"), (("不改变", "结果"), ("提高", "效率"), ("减少", "节点"), ("减少", "结点"))),
+    (("a*", "a＊"), ("主要优势", "优点", "最优", "条件", "可采纳"), (("最优",), ("不高估",), ("可采纳",), ("小于等于", "真实"))),
+    (("位置编码",), ("作用", "目的", "作用是什么", "用于"), (("顺序",), ("位置信息",), ("位置",))),
+    (("自注意力",), ("缩放", "除以", "sqrt", "√"), (("梯度消失",), ("softmax", "饱和"), ("点积过大",))),
+    (("多头注意力",), ("作用", "意义", "优点", "好处"), (("子空间",), ("不同表示",), ("并行",))),
+    (("bert",), ("模型", "特点", "基于", "是"), (("双向",), ("掩码",))),
+    (("gpt",), ("模型", "特点", "基于", "是"), (("自回归",), ("解码器",))),
+    (("目标检测",), ("任务", "输出", "包括", "同时"), (("位置", "类别"), ("边界框",), ("定位", "分类"))),
+    (("iou",), ("定义", "计算", "表示", "指"), (("交集", "并集"), ("交并比",))),
+    (("l1",), ("正则",), (("稀疏",),)),
+    (("l2",), ("正则",), (("权重衰减",), ("平滑",), ("平方和",), ("平方",))),
+    (("过拟合",), ("表现", "特点", "现象", "是指"), (("训练误差小", "测试误差大"), ("训练集", "测试集", "差"), ("方差", "大"))),
+    (("欠拟合",), ("表现", "特点", "现象", "是指"), (("训练误差大",), ("偏差", "大"))),
+)
+
+# (题干命中任一词, 题干任含一个上下文词, 类别成员关键词组, 最少命中数)
+_MULTI_RULES = (
+    (("专家系统",), ("组成", "包括", "部分"), (("知识库",), ("推理机",), ("人机接口",), ("工作存储",), ("综合数据库",), ("解释器",), ("知识获取",)), 2),
+    (("知识表示",), ("方法", "包括", "有", "方式"), (("谓词逻辑",), ("产生式",), ("语义网络",), ("框架",), ("本体",), ("面向对象",)), 2),
+    (("不确定性推理",), ("方法", "包括", "有"), (("贝叶斯",), ("证据理论",), ("模糊",), ("可信度",), ("确定性因子",)), 2),
+    (("群智能",), ("算法", "包括", "有"), (("蚁群",), ("粒子群",), ("蜂群",), ("鸟群",), ("鱼群",)), 2),
+    ((), ("智能优化算法", "启发式优化算法"), (("遗传",), ("蚁群",), ("粒子群",), ("模拟退火",), ("禁忌搜索",)), 2),
+    ((), ("盲目搜索",), (("深度优先",), ("广度优先",), ("一致代价",), ("迭代加深",), ("回溯",)), 2),
+    ((), ("启发式搜索",), (("a*",), ("a＊",), ("贪心最佳优先",), ("最佳优先",), ("ida*",), ("启发式",), ("双向搜索",)), 2),
+    ((), ("评估指标", "性能指标"), (("准确率",), ("精确率",), ("召回率",), ("f1",), ("auc",), ("roc",), ("混淆矩阵",), ("灵敏度",), ("特异度",), ("均方误差",), ("平均绝对误差",)), 2),
+    (("transformer",), ("组成", "包括", "组件", "结构"), (("编码器",), ("解码器",), ("自注意力",), ("多头注意力",), ("位置编码",), ("前馈",), ("残差",), ("层归一化",)), 2),
+    (("过拟合",), ("解决", "防止", "缓解", "方法", "措施"), (("正则化",), ("dropout",), ("早停",), ("数据增强",), ("交叉验证",), ("集成学习",), ("降低模型复杂度",), ("减少参数",)), 2),
+    (("目标检测",), ("算法", "方法", "包括"), (("yolo",), ("faster r-cnn",), ("faster rcnn",), ("ssd",), ("retinanet",), ("detr",), ("r-cnn",), ("rcnn",)), 2),
+)
+
+
+def _local_single(qn, options):
+    if not options:
+        return None
+    if any(k in qn for k in ("不属于", "不是", "错误", "不正确")):
+        return None
+    for all_kw, any_kw, groups in _SINGLE_RULES:
+        if (not all_kw or any(k in qn for k in all_kw)) and (not any_kw or any(k in qn for k in any_kw)):
+            hits = _match_options(options, groups)
+            if len(hits) == 1:
+                return hits[0]
+    return None
+
+
+def _local_multi(qn, options):
+    if not options:
+        return None
+    if any(k in qn for k in ("不属于", "不是", "错误", "不正确")):
+        return None
+    for all_kw, any_kw, groups, min_hits in _MULTI_RULES:
+        if (not all_kw or any(k in qn for k in all_kw)) and any(k in qn for k in any_kw):
+            hits = _match_options(options, groups)
+            if len(hits) >= min_hits:
+                return "".join(hits)
+    return None
+
+
+def _local_judge(qn):
+    # K1 搜索与博弈
+    if ("a*" in qn or "a＊" in qn) and ("启发" in qn or "h" in qn):
+        if "高估" in qn and "不高估" not in qn and any(k in qn for k in ("仍", "也能", "保证", "最优")):
+            return "错"
+        if any(k in qn for k in ("可采纳", "不高估")) and any(k in qn for k in ("最优", "保证")):
+            if not any(k in qn for k in ("不能", "不会", "无法")):
+                return "对"
+    if "深度优先" in qn and any(k in qn for k in ("一定", "总能", "总是")) and any(k in qn for k in ("最优", "完备")):
+        return "错"
+    if "广度优先" in qn and "队列" in qn and ("逐层" in qn or "按层" in qn) and not any(k in qn for k in ("不用", "不需要")):
+        return "对"
+    if any(k in qn for k in ("alpha-beta", "alphabeta", "α-β", "αβ")):
+        if any(k in qn for k in ("不改变", "不会改变", "不影响", "不会影响")) and any(k in qn for k in ("结果", "最优")):
+            return "对"
+        if any(k in qn for k in ("改变", "影响")) and any(k in qn for k in ("结果", "最优")):
+            return "错"
+        if any(k in qn for k in ("提高", "减少", "降低")) and any(k in qn for k in ("效率", "节点", "结点")):
+            return "对"
+    # K2 知识表示与专家系统
+    if "专家系统" in qn and "知识库" in qn and "推理机" in qn and not any(k in qn for k in ("不需要", "不包括")):
+        return "对"
+    if "专家系统" in qn and any(k in qn for k in ("完全代替", "取代人类", "万能")):
+        return "错"
+    if "语义网络" in qn and any(k in qn for k in ("节点", "结点")) and any(k in qn for k in ("关系", "弧")):
+        return "对"
+    # K3 不确定性推理
+    if "贝叶斯网络" in qn:
+        if any(k in qn for k in ("有向无环", "dag")) and "不是" not in qn:
+            return "对"
+        if "有向环" in qn or ("无向图" in qn and "不是无向图" not in qn):
+            return "错"
+    if "模糊" in qn and "隶属" in qn:
+        if any(k in qn for k in ("只能是0或1", "只能取0或1", "只能是0和1")):
+            return "错"
+        if any(k in qn for k in ("[0,1]", "0到1", "0和1之间", "0~1")):
+            return "对"
+    # K4 规划与群智能
+    if "遗传算法" in qn and any(k in qn for k in ("一定", "必然", "总能")) and any(k in qn for k in ("全局最优", "最优解")):
+        return "错"
+    if "遗传算法" in qn and all(k in qn for k in ("选择", "交叉", "变异")):
+        return "对"
+    if "蚁群" in qn and "信息素" in qn and any(k in qn for k in ("正反馈", "反馈")) and "负反馈" not in qn:
+        return "对"
+    if "模拟退火" in qn and any(k in qn for k in ("概率", "一定")) and any(k in qn for k in ("差解", "较差解", "劣解")):
+        if any(k in qn for k in ("不会", "从不", "拒绝")):
+            return "错"
+        return "对"
+    if "模拟退火" in qn and any(k in qn for k in ("一定", "总是")) and "最优" in qn:
+        return "错"
+    if "粒子群" in qn and any(k in qn for k in ("个体极值", "pbest")) and any(k in qn for k in ("全局极值", "gbest")):
+        return "对"
+    # K5 模型评估与机器学习
+    if "过拟合" in qn:
+        if "训练误差大" in qn and "测试" not in qn:
+            return "错"
+        if any(k in qn for k in ("训练误差小", "训练集表现好")) and any(k in qn for k in ("测试误差大", "测试集表现差", "泛化能力差")):
+            return "对"
+        if "方差" in qn and "大" in qn and "训练" not in qn:
+            return "对"
+    if "l1" in qn and "正则" in qn and "稀疏" in qn:
+        return "错" if "不" in qn and "不产生" in qn else "对"
+    if "l2" in qn and "正则" in qn and "稀疏" in qn:
+        return "对" if "不产生稀疏" in qn or "不能产生稀疏" in qn else "错"
+    if "bagging" in qn and "方差" in qn and any(k in qn for k in ("降低", "减少", "减小")):
+        return "对"
+    if "boosting" in qn and "偏差" in qn and any(k in qn for k in ("降低", "减少", "减小")):
+        return "对"
+    # K6 Transformer / 注意力
+    if "transformer" in qn and ("rnn" in qn or "循环神经网络" in qn):
+        if any(k in qn for k in ("必须", "只能", "依赖")):
+            return "对" if "不需要" in qn or "不依赖" in qn else "错"
+    if "位置编码" in qn and any(k in qn for k in ("顺序", "次序", "位置信息")):
+        return "对"
+    if "自注意力" in qn and any(k in qn for k in ("缩放", "√", "sqrt", "除以")) and any(k in qn for k in ("梯度消失", "softmax", "点积过大")):
+        return "对"
+    if "bert" in qn and "自回归" in qn and not any(k in qn for k in ("不是", "并非")):
+        return "错"
+    if "gpt" in qn and "自回归" in qn and not any(k in qn for k in ("不是", "并非")):
+        return "对"
+    # K7 计算机视觉与机器人
+    if "目标检测" in qn and any(k in qn for k in ("只需要分类", "不需要定位", "无需定位")):
+        return "错"
+    if "iou" in qn and "交集" in qn and "并集" in qn:
+        return "对"
+    return None
+
+
+def _local_blank(stem, qn):
+    if "深度优先搜索" in qn and any(k in qn for k in ("采用", "使用", "实现")) and any(k in qn for k in ("数据结构", "实现")):
+        return "栈"
+    if "广度优先搜索" in qn and any(k in qn for k in ("采用", "使用", "实现")) and any(k in qn for k in ("数据结构", "实现")):
+        return "队列"
+    if "专家系统" in qn and "知识库" in qn and "推理机" not in qn and any(k in qn for k in ("组成", "包括", "核心", "和", "与", "、")):
+        return "推理机"
+    if "贝叶斯网络" in qn and "有向" not in qn and "无环" not in qn and re.search(r"[_＿]{2,}\s*图", str(stem or "")):
+        return "有向无环"
+    if "模糊" in qn and any(k in qn for k in ("程度", "称为", "叫做")):
+        return "隶属度"
+    if "遗传算法" in qn and "选择" in qn and "交叉" in qn and "变异" not in qn:
+        return "变异"
+    if "蚁群" in qn and "信息素" not in qn and any(k in qn for k in ("传递", "浓度", "留下", "信息")):
+        return "信息素"
+    if "位置编码" in qn and "信息" in qn and any(k in qn for k in ("注入", "提供", "编码")):
+        return "顺序"
+    if "最大池化" in qn and "最大池化" in str(stem or "") and any(k in qn for k in ("取", "输出")):
+        return "最大值"
+    return None
+
+
+def local_answer(stem, options, kind):
+    """K1–K7 本地确定性概念规则入口。kind ∈ judge/multi/single/blank；认不准返回 None。"""
+    kind = kind if kind in ("judge", "multi", "single", "blank") else "single"
+    qn = _norm(stem)
+    if kind == "judge":
+        return _local_judge(qn)
+    if kind == "multi":
+        return _local_multi(qn, options)
+    if kind == "single":
+        return _local_single(qn, options)
+    return _local_blank(stem, qn)
 
 
 def canonicalize_single(stem, options, letter):

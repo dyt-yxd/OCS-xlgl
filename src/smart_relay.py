@@ -3630,6 +3630,13 @@ def decide(content, qtype, img_meta=None):
     # 《人工智能导论》新题：本地规则/题库/记忆都没命中时，优先交给更强的 DeepSeek，
     # 带教材规范术语与固定结论提示；失败则自动回落到原来的双模型链路，不影响其他题型。
     if ai_tutor is not None and ai_tutor.is_ai_question(content):
+        _ai_kind = ("judge" if is_judge else ("multi" if is_multi else
+                    ("single" if has_choice else "blank")))
+        _ai_local = ai_tutor.local_answer(_stem0, options, _ai_kind)
+        if _ai_local:
+            print(f"[AI课程] 本地规则命中，答案 {_ai_local}")
+            audit_hit(content, _ai_local, "AI课程")
+            return _ai_local, "AI课程·本地规则"
         _ai_ans = _ai_deepseek_answer(
             content, _stem0, options, is_judge, is_multi,
             is_single, has_choice, valid)

@@ -842,6 +842,10 @@ def _local_judge(qn):
             return "对"
         return "错"
     if "l1" in qn and "正则" in qn and "稀疏" in qn:
+        if any(k in qn for k in ("不一定", "未必", "并非一定", "不是一定", "不保证", "不能保证", "不一定能")):
+            return "对"
+        if any(k in qn for k in ("一定", "必然", "必定", "保证能", "总能")):
+            return "错"
         if any(k in qn for k in ("并非不具有稀疏", "不是不具有稀疏", "并非不稀疏", "不是不稀疏", "并非没有稀疏", "不是没有稀疏")):
             return "对"
         if any(k in qn for k in ("不稀疏", "不会产生稀疏", "不产生稀疏", "不能产生稀疏", "不会导致稀疏", "不能使", "不具有稀疏", "没有稀疏", "无稀疏", "不具备稀疏", "并非具有稀疏", "不是具有稀疏", "并非稀疏", "不是稀疏")):
@@ -1082,7 +1086,14 @@ def local_answer(stem, options, kind):
     kind = kind if kind in ("judge", "multi", "single", "blank") else "single"
     qn = _norm(stem).replace("非监督学习", "无监督学习")
     if kind == "judge":
-        return _local_judge(qn)
+        _res = _local_judge(qn)
+        if _res in ("对", "错"):
+            _m = re.search(r"(?:该说法|这种说法|这一说法|上述说法|以上说法|此说法|这个说法|该表述|这种表述|上述表述|该判断|这一判断|该观点|这种观点|该结论|此结论)(是错误的|不正确|不对|有误|错误|是正确的|正确|对的)$", qn)
+            if _m:
+                _base = _local_judge(qn[:_m.start()])
+                if _base in ("对", "错"):
+                    return ("错" if _base == "对" else "对") if _m.group(1) in ("是错误的", "不正确", "不对", "有误", "错误") else _base
+        return _res
     if kind == "multi":
         return _local_multi(qn, options)
     if kind == "single":

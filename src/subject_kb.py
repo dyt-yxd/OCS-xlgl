@@ -858,7 +858,14 @@ def local_answer(stem, options, kind):
         kind = "single"
     qn = _norm(stem)
     if kind == "judge":
-        return _judge(qn)
+        _res = _judge(qn)
+        if _res in ("对", "错"):
+            _m = re.search(r"(?:该说法|这种说法|这一说法|上述说法|以上说法|此说法|这个说法|该表述|这种表述|上述表述|该判断|这一判断|该观点|这种观点|该结论|此结论)(是错误的|不正确|不对|有误|错误|是正确的|正确|对的)$", qn)
+            if _m:
+                _base = _judge(qn[:_m.start()])
+                if _base in ("对", "错"):
+                    return ("错" if _base == "对" else "对") if _m.group(1) in ("是错误的", "不正确", "不对", "有误", "错误") else _base
+        return _res
     if kind == "multi":
         return _multi(qn, options)
     if kind == "single":
@@ -1121,6 +1128,12 @@ def _judge(qn):
     # 计算机组成原理：CPU 不只包含运算器
     if "cpu" in qn and any(k in qn for k in ("只包含运算器", "仅包含运算器", "只由运算器组成", "仅由运算器组成", "只包括运算器", "仅包括运算器")):
         return "错"
+    # L1 正则化有助于稀疏解，但不是“一定/必然”产生
+    if "l1" in qn and "正则" in qn and "稀疏" in qn:
+        if any(k in qn for k in ("不一定", "未必", "并非一定", "不是一定", "不保证", "不能保证", "不一定能")):
+            return "对"
+        if any(k in qn for k in ("一定", "必然", "必定", "保证能", "总能")):
+            return "错"
     # Linux：绝对路径必须以 / 开头，“不以/开头”为错
     if "绝对路径" in qn and any(k in qn for k in ("不以/", "不以／", "不是以/", "不是以／", "不从/开头", "不是从/开头", "并非以/", "并非从/开头")):
         return "错"

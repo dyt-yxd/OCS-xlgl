@@ -436,7 +436,7 @@ _SINGLE_RULES = (
     ("软件工程", ("高内聚",), ("低耦合", "特点", "原则"), (("低耦合",), ("模块独立",))),
     ("软件工程", ("黑盒测试",), ("依据", "关注", "特点", "方法"), (("功能",), ("不关心内部",), ("输入输出",))),
     ("软件工程", ("白盒测试",), ("依据", "关注", "特点", "方法"), (("内部逻辑",), ("代码结构",), ("语句覆盖",), ("路径",))),
-    ("软件工程", ("边界值",), ("属于", "方法", "测试"), (("黑盒",), ("等价类",))),
+    ("软件工程", ("边界值",), ("属于", "方法", "测试"), (("黑盒",),)),
     ("软件工程", ("单元测试",), ("对象", "目的", "测试"), (("最小", "单元"), ("模块",), ("函数",))),
     ("软件工程", ("完善性维护",), ("占比", "最大", "最多"), (("完善性",),)),
     # Linux基础
@@ -902,6 +902,8 @@ def _single(qn, options):
             if any(k in qn for k in ("过滤", "筛选", "条件", "having")):
                 return _one((("having",),))
             return _one((("groupby",), ("group", "by")))
+        if any(k in qn for k in ("过滤", "筛选", "条件", "where", "having")):
+            return _one((("having",),)) if "having" in qn else _one((("where",),))
         if any(k in qn for k in ("排序", "orderby", "order")):
             return _one((("orderby",), ("order", "by")))
         if "查询" in qn:
@@ -1066,6 +1068,20 @@ def _multi(qn, options):
 
 
 def _judge(qn):
+    # 近现代史常见混淆：五四运动是新民主主义革命（不是旧民主主义革命）的开端
+    if "五四运动" in qn and any(k in qn for k in ("开端", "开始", "标志")):
+        if "旧民主主义" in qn or "旧民主" in qn:
+            return "错"
+        if "新民主主义" in qn and not any(k in qn for k in ("不是", "并非", "没有", "未", "不属于")):
+            return "对"
+    if "辛亥革命" in qn and "近代史" in qn and any(k in qn for k in ("开端", "开始", "标志")):
+        return "错"
+    if ("中国共产党成立" in qn or "中共成立" in qn or "中国共产党的成立" in qn) and "新民主主义革命" in qn and any(k in qn for k in ("开端", "开始", "标志")):
+        return "错"
+    if re.search(r"1956年?新中国成立|新中国成立(?:于|在)?1956", qn):
+        return "错"
+    if re.search(r"新中国成立.{0,2}(?:标志|即|就).{0,6}社会主义制度|新中国成立标志着社会主义制度", qn):
+        return "错"
     if "jk触发器" in qn:
         _jk = (
             ("j=0k=0", ("保持", "不变"), ("置1", "置位", "置一", "清零", "置0", "置零", "复位", "翻转", "计数")),
@@ -1188,14 +1204,16 @@ def _blank(stem, qn):
             return "ASC"
         if "orderby" in qn and any(k in qn for k in ("默认", "缺省", "不指定")) and re.search(r"[_＿]+", raw):
             return "ASC"
-        if any(k in qn for k in ("排序", "orderby", "order")):
-            return "ORDER BY"
+        if any(k in qn for k in ("分组前", "groupby之前", "where之前")):
+            return "WHERE"
         if "分组" in qn or "groupby" in qn:
-            if any(k in qn for k in ("过滤", "筛选", "having")):
+            if any(k in qn for k in ("过滤", "筛选", "条件", "having")):
                 return "HAVING"
             return "GROUP BY"
-        if any(k in qn for k in ("过滤", "筛选", "having")):
-            return "HAVING"
+        if any(k in qn for k in ("过滤", "筛选", "条件", "where", "having")):
+            return "HAVING" if "having" in qn else "WHERE"
+        if any(k in qn for k in ("排序", "orderby", "order")):
+            return "ORDER BY"
         if "查询" in qn:
             return "SELECT"
     if "热力学第一定律" in qn and not any(k in qn for k in ("错误", "不正确", "不属于", "不是")):

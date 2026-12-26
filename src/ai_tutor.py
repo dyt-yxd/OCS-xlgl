@@ -189,7 +189,7 @@ def _kw_in(qn, k):
         idx = qn.find(k, start)
         if idx < 0:
             return False
-        if idx == 0 or qn[idx - 1] not in "无或不未" or k[0] in "无或不未":
+        if idx == 0 or qn[idx - 1] not in "无或不未半" or k[0] in "无或不未半":
             return True
         start = idx + 1
 
@@ -354,7 +354,7 @@ _SINGLE_RULES = (
     (("alpha-beta", "alphabeta", "α-β"), ("剪枝", "作用", "优点", "说法"), (("不改变", "结果"), ("提高", "效率"), ("减少", "节点"), ("减少", "结点"))),
     (("a*", "a＊"), ("主要优势", "优点", "最优", "条件", "可采纳"), (("最优",), ("不高估",), ("可采纳",), ("小于等于", "真实"))),
     (("位置编码",), ("作用", "目的", "作用是什么", "用于"), (("顺序",), ("位置信息",), ("位置",))),
-    (("自注意力",), ("缩放", "除以", "sqrt", "√"), (("梯度消失",), ("softmax", "饱和"), ("点积过大",))),
+    (("自注意力", "缩放点积"), ("缩放", "除以", "sqrt", "√"), (("梯度消失",), ("softmax", "饱和"), ("点积过大",))),
     (("多头注意力",), ("作用", "意义", "优点", "好处"), (("子空间",), ("不同表示",), ("并行",))),
     (("bert",), ("模型", "特点", "基于", "是"), (("双向",), ("掩码",))),
     (("gpt",), ("模型", "特点", "基于", "是"), (("自回归",), ("解码器",))),
@@ -447,8 +447,25 @@ _MULTI_RULES = (
 def _local_single(qn, options):
     if not options:
         return None
-    if any(k in qn for k in ("不属于", "不是", "错误", "不正确", "不包括", "不包含", "不能")):
+    if any(k in qn for k in ("不属于", "不是", "错误", "不正确", "不包括", "不包含", "不能", "不一定", "未必", "无需", "不用", "不需要", "无法", "并非", "不会", "不为")):
         return None
+    if "不可" in qn.replace("不可变", ""):
+        return None
+    # ReLU 导数题不能套用“x>0 输出 x”的规则
+    if "relu" in qn and any(k in qn for k in ("导数", "斜率", "梯度")):
+        if any(k in qn for k in ("大于0", "大于零", ">0", "正数", "为正")):
+            hits = _match_options(options, [("1",)])
+            if len(hits) == 1:
+                return hits[0]
+        if any(k in qn for k in ("小于0", "小于零", "<0", "负数", "为负")):
+            hits = _match_options(options, [("0",)])
+            if len(hits) == 1:
+                return hits[0]
+        return None
+    if "relu" in qn and any(k in qn for k in ("大于0", "大于零", ">0", "正数", "为正")):
+        hits = [chr(65 + i) for i, o in enumerate(options) if _norm(o) in ("x",)]
+        if len(hits) == 1:
+            return hits[0]
     for all_kw, any_kw, groups in _SINGLE_RULES:
         if (not all_kw or _has_any(qn, all_kw)) and (not any_kw or _has_any(qn, any_kw)):
             hits = _match_options(options, groups)
@@ -460,8 +477,22 @@ def _local_single(qn, options):
 def _local_multi(qn, options):
     if not options:
         return None
-    if any(k in qn for k in ("不属于", "不是", "错误", "不正确", "不包括", "不包含", "不能")):
+    if any(k in qn for k in ("不属于", "不是", "错误", "不正确", "不包括", "不包含", "不能", "不一定", "未必", "无需", "不用", "不需要", "无法", "并非", "不会", "不为")):
         return None
+    if "不可" in qn.replace("不可变", ""):
+        return None
+    # 分类与回归指标必须分开，不能把 MSE/MAE 混进分类指标
+    if any(k in qn for k in ("评估指标", "性能指标", "评价指标")):
+        cls_kw = ("准确率", "精确率", "召回率", "f1", "auc", "roc", "混淆矩阵", "灵敏度", "特异度", "查准率", "查全率", "对数损失", "logloss", "kappa")
+        reg_kw = ("均方误差", "均方根误差", "均方根", "平均绝对误差", "mse", "mae", "rmse", "mape", "决定系数", "解释方差", "r平方", "r2")
+        if "分类" in qn and "回归" not in qn:
+            hits = _match_options(options, [(k,) for k in cls_kw])
+            if len(hits) >= 2:
+                return "".join(sorted(set(hits)))
+        if "回归" in qn and "分类" not in qn:
+            hits = _match_options(options, [(k,) for k in reg_kw])
+            if len(hits) >= 2:
+                return "".join(sorted(set(hits)))
     for all_kw, any_kw, groups, min_hits in _MULTI_RULES:
         if (not all_kw or _has_any(qn, all_kw)) and _has_any(qn, any_kw):
             hits = _match_options(options, groups)
@@ -476,9 +507,12 @@ def _local_judge(qn):
         if "高估" in qn and "不高估" not in qn and any(k in qn for k in ("仍", "也能", "保证", "最优")):
             return "错"
         if any(k in qn for k in ("可采纳", "不高估")) and any(k in qn for k in ("最优", "保证")):
-            if not any(k in qn for k in ("不能", "不会", "无法")):
-                return "对"
-    if "深度优先" in qn and any(k in qn for k in ("一定", "总能", "总是")) and any(k in qn for k in ("最优", "完备")):
+            if any(k in qn for k in ("不能", "不会", "无法", "不一定", "未必")):
+                return "错"
+            return "对"
+    if "深度优先" in qn and any(k in qn for k in ("不一定", "未必", "不能", "无法")) and any(k in qn for k in ("最优", "完备")) and "总能" not in qn:
+        return "对"
+    if "深度优先" in qn and any(k in qn for k in ("一定", "总能", "总是")) and any(k in qn for k in ("最优", "完备")) and not any(k in qn for k in ("不一定", "未必", "不能", "无法")):
         return "错"
     if "广度优先" in qn and "队列" in qn and ("逐层" in qn or "按层" in qn) and not any(k in qn for k in ("不用", "不需要")):
         return "对"
@@ -488,56 +522,78 @@ def _local_judge(qn):
         if any(k in qn for k in ("改变", "影响")) and any(k in qn for k in ("结果", "最优")):
             return "错"
         if any(k in qn for k in ("提高", "减少", "降低")) and any(k in qn for k in ("效率", "节点", "结点")):
+            if any(k in qn for k in ("不能", "无法", "不会", "不提高", "不减少", "不降低")):
+                return "错"
             return "对"
     # K2 知识表示与专家系统
-    if "专家系统" in qn and "知识库" in qn and "推理机" in qn and not any(k in qn for k in ("不需要", "不包括")):
+    if "专家系统" in qn and "知识库" in qn and "推理机" in qn and not any(k in qn for k in ("不需要", "不包括", "不包含", "不是", "没有", "并非")):
         return "对"
     if "专家系统" in qn and any(k in qn for k in ("完全代替", "取代人类", "万能")):
+        if any(k in qn for k in ("不能", "不会", "无法", "并非", "不可能")):
+            return "对"
         return "错"
-    if "语义网络" in qn and any(k in qn for k in ("节点", "结点")) and any(k in qn for k in ("关系", "弧")):
+    if "语义网络" in qn and any(k in qn for k in ("节点", "结点")) and any(k in qn for k in ("关系", "弧")) and not any(k in qn for k in ("不是", "不包含", "没有", "并非", "不包括")):
         return "对"
     # K3 不确定性推理
     if "贝叶斯网络" in qn:
-        if any(k in qn for k in ("有向无环", "dag")) and "不是" not in qn:
+        if any(k in qn for k in ("有向无环", "dag")) and not any(k in qn for k in ("不是", "并非", "不属于", "没有")):
             return "对"
         if "有向环" in qn or ("无向图" in qn and "不是无向图" not in qn):
+            if any(k in qn for k in ("不包含", "没有", "不存在", "不能", "无法")):
+                return "对"
             return "错"
     if "模糊" in qn and "隶属" in qn:
-        if any(k in qn for k in ("只能是0或1", "只能取0或1", "只能是0和1")):
+        if any(k in qn for k in ("不是只能是0或1", "并非只能是0或1", "不是只能取0或1", "并非只能取0或1")):
+            return "对"
+        if any(k in qn for k in ("只能是0或1", "只能取0或1", "只能是0和1", "只能取0和1")):
             return "错"
-        if any(k in qn for k in ("[0,1]", "0到1", "0和1之间", "0~1")):
+        if any(k in qn for k in ("[0,1]", "0到1", "0和1之间", "0~1")) and not any(k in qn for k in ("不能", "不是", "并非", "不在")):
             return "对"
     # K4 规划与群智能
-    if "遗传算法" in qn and any(k in qn for k in ("一定", "必然", "总能")) and any(k in qn for k in ("全局最优", "最优解")):
+    if "遗传算法" in qn and any(k in qn for k in ("不一定", "未必", "不能", "无法")) and any(k in qn for k in ("全局最优", "最优解")) and "总能" not in qn:
+        return "对"
+    if "遗传算法" in qn and any(k in qn for k in ("一定", "必然", "总能")) and any(k in qn for k in ("全局最优", "最优解")) and not any(k in qn for k in ("不一定", "未必", "不能", "无法")):
         return "错"
-    if "遗传算法" in qn and all(k in qn for k in ("选择", "交叉", "变异")):
+    if "遗传算法" in qn and all(k in qn for k in ("选择", "交叉", "变异")) and not any(k in qn for k in ("不包括", "不包含", "没有", "不是", "并非", "不需要", "无需", "不用")):
         return "对"
-    if "蚁群" in qn and "信息素" in qn and any(k in qn for k in ("正反馈", "反馈")) and "负反馈" not in qn:
+    if "蚁群" in qn and "信息素" in qn and any(k in qn for k in ("正反馈", "反馈")) and "负反馈" not in qn and not any(k in qn for k in ("不使用", "没有", "不是", "不能", "并非", "不通过", "不依赖", "不利用", "无需")):
         return "对"
-    if "模拟退火" in qn and any(k in qn for k in ("概率", "一定")) and any(k in qn for k in ("差解", "较差解", "劣解")):
-        if any(k in qn for k in ("不会", "从不", "拒绝")):
+    if "模拟退火" in qn and any(k in qn for k in ("差解", "较差解", "劣解")):
+        if any(k in qn for k in ("不会", "从不", "拒绝", "不能", "无法", "不接受")):
             return "错"
-        return "对"
-    if "模拟退火" in qn and any(k in qn for k in ("一定", "总是")) and "最优" in qn:
+        if any(k in qn for k in ("概率", "可能")):
+            return "对"
+        if any(k in qn for k in ("一定", "总是", "必然", "总能")) and "不一定" not in qn and "未必" not in qn:
+            return "错"
+        if any(k in qn for k in ("接受", "允许")):
+            return "对"
+    if "模拟退火" in qn and any(k in qn for k in ("一定", "总是")) and "最优" in qn and not any(k in qn for k in ("不一定", "未必", "不能", "无法")):
         return "错"
-    if "粒子群" in qn and any(k in qn for k in ("个体极值", "pbest")) and any(k in qn for k in ("全局极值", "gbest")):
+    if "粒子群" in qn and any(k in qn for k in ("个体极值", "pbest", "全局极值", "gbest", "历史最优")) and any(k in qn for k in ("不跟踪", "没有", "不需要", "不记录", "不保存", "不维护")):
+        return "错"
+    if "粒子群" in qn and any(k in qn for k in ("个体极值", "pbest")) and any(k in qn for k in ("全局极值", "gbest")) and not any(k in qn for k in ("不包含", "没有", "不是", "并非", "不包括")):
         return "对"
     # K5 模型评估与机器学习
     if "过拟合" in qn:
         if "训练误差大" in qn and "测试" not in qn:
             return "错"
-        if any(k in qn for k in ("训练误差小", "训练集表现好")) and any(k in qn for k in ("测试误差大", "测试集表现差", "泛化能力差")):
+        if any(k in qn for k in ("训练误差小", "训练集表现好")) and any(k in qn for k in ("测试误差大", "测试集表现差", "泛化能力差")) and not any(k in qn for k in ("不是", "并非", "没有")):
             return "对"
-        if "方差" in qn and "大" in qn and "训练" not in qn:
+        if "方差" in qn and "大" in qn and "训练" not in qn and not any(k in qn for k in ("不是", "并非", "不一定", "未必")):
             return "对"
     # bagging/boosting/l1 的否定判断统一放在下方分支处理，避免提前返回误判
     # K6 Transformer / 注意力
     if "transformer" in qn and ("rnn" in qn or "循环神经网络" in qn):
         if any(k in qn for k in ("必须", "只能", "依赖")):
-            return "对" if "不需要" in qn or "不依赖" in qn else "错"
-    if "位置编码" in qn and any(k in qn for k in ("顺序", "次序", "位置信息")):
-        return "对"
-    if "自注意力" in qn and any(k in qn for k in ("缩放", "√", "sqrt", "除以")) and any(k in qn for k in ("梯度消失", "softmax", "点积过大")):
+            return "对" if any(k in qn for k in ("不需要", "不依赖", "不必", "不必须", "无需")) else "错"
+    if "位置编码" in qn:
+        if any(k in qn for k in ("不需要", "无需", "不必", "不提供", "无关", "不能提供", "不注入")):
+            return "错"
+        if any(k in qn for k in ("顺序", "次序", "位置信息")):
+            return "对"
+    if ("自注意力" in qn or "缩放点积" in qn) and any(k in qn for k in ("缩放", "√", "sqrt", "除以")) and any(k in qn for k in ("梯度消失", "softmax", "点积过大", "稳定性", "稳定", "点积", "防止")):
+        if any(k in qn for k in ("不能", "不会", "无法", "不可以", "不需要", "无需", "不用")):
+            return "错"
         return "对"
     if "bert" in qn and "自回归" in qn and not any(k in qn for k in ("不是", "并非")):
         return "错"
@@ -547,39 +603,61 @@ def _local_judge(qn):
     if "目标检测" in qn and any(k in qn for k in ("只需要分类", "不需要定位", "无需定位")):
         return "错"
     if "iou" in qn and "交集" in qn and "并集" in qn:
-        return "对"
+        if any(k in qn for k in ("不是", "并非", "不包括")):
+            return "错"
+        if any(k in qn for k in ("之差", "之和", "相加", "减去", "并集减交集", "交集减并集", "交集加并集")):
+            return "错"
+        if any(k in qn for k in ("之比", "除以", "比值", "交并比", "比例", "/")):
+            return "对"
     # K1 极小极大完整题
     if any(k in qn for k in ("极大极小", "极小极大", "minimax")):
         if "max" in qn and any(k in qn for k in ("取最小", "选最小", "最小值")):
             return "错"
         if "min" in qn and any(k in qn for k in ("取最大", "选最大", "最大值")):
             return "错"
-        if any(k in qn for k in ("对手", "双方")) and any(k in qn for k in ("理性", "最坏", "最优")):
+        if any(k in qn for k in ("对手", "双方")) and any(k in qn for k in ("理性", "最坏", "最优")) and not any(k in qn for k in ("不理性", "不是理性", "并非理性")):
             return "对"
         if "max" in qn and any(k in qn for k in ("最大", "极大")):
+            if any(k in qn for k in ("不取", "不是", "并非")):
+                return "错"
             return "对"
         if "min" in qn and any(k in qn for k in ("最小", "极小")):
+            if any(k in qn for k in ("不取", "不是", "并非")):
+                return "错"
             return "对"
     # K2 谓词推理
-    if "谓词逻辑" in qn and any(k in qn for k in ("量词", "个体", "谓词")) and "不是" not in qn:
+    if "谓词逻辑" in qn and any(k in qn for k in ("量词", "个体", "谓词")) and not any(k in qn for k in ("不是", "不能", "无法", "不包括", "不包含")):
         return "对"
-    if "全称量词" in qn and ("∀" in qn or "所有" in qn or "任意" in qn) and "存在" not in qn:
+    if "全称量词" in qn and ("∀" in qn or "所有" in qn or "任意" in qn) and "存在" not in qn and not any(k in qn for k in ("不是", "并非", "不表示", "不包括")):
         return "对"
-    if "存在量词" in qn and ("∃" in qn or "至少一个" in qn or "存在" in qn):
+    if "存在量词" in qn and ("∃" in qn or "至少一个" in qn or "存在" in qn) and not any(k in qn for k in ("不是", "并非", "不表示", "不包括")):
         return "对"
     # K3 证据理论
     if "证据理论" in qn or "mass" in qn:
-        if "空集" in qn and "0" in qn and "不为0" not in qn and "不是0" not in qn:
-            return "对"
-        if ("bel" in qn or "信任函数" in qn) and ("pl" in qn or "似然函数" in qn):
-            if any(k in qn for k in ("小于等于", "不大于", "≤", "<=")):
-                return "对"
-            if any(k in qn for k in ("大于", "大于等于", "≥", ">=")):
+        if "空集" in qn:
+            if re.search(r"(?:不为0(?!\d)|不是0(?!\d)|非0(?!\d)|大于0|正数)", qn):
                 return "错"
+            if re.search(r"(?<!不)(?:为|等于|=|是)0[1-9]", qn):
+                return "错"
+            if re.search(r"(?<!不)(?:为|等于|=|是)0(?![0-9])", qn):
+                return "对"
+        if ("bel" in qn or "信任函数" in qn) and ("pl" in qn or "似然函数" in qn):
+            if re.search(r"(?:bel|信任函数).{0,16}(?:小于等于|不大于|≤|<=).{0,16}(?:pl|似然函数)", qn):
+                return "对"
+            if re.search(r"(?:pl|似然函数).{0,16}(?:小于等于|不大于|≤|<=).{0,16}(?:bel|信任函数)", qn):
+                return "错"
+            if re.search(r"(?:bel|信任函数).{0,16}(?:大于等于|大于|≥|>=).{0,16}(?:pl|似然函数)", qn):
+                return "错"
+            if re.search(r"(?:pl|似然函数).{0,16}(?:大于等于|大于|≥|>=).{0,16}(?:bel|信任函数)", qn):
+                return "对"
     # K4 STRIPS / 状态空间规划
-    if "strips" in qn and any(k in qn for k in ("前提", "效果")) and "不包括" not in qn:
+    if "strips" in qn and any(k in qn for k in ("前提", "效果")):
+        if any(k in qn for k in ("不包括", "没有", "不包含", "不需要")):
+            return "错"
         return "对"
     if "状态空间" in qn and "规划" in qn and any(k in qn for k in ("搜索", "动作", "状态")):
+        if any(k in qn for k in ("不需要", "无需", "不用", "不能", "无法", "不包括")):
+            return "错"
         return "对"
     # K5 ROC / AUC
     if "roc" in qn:
@@ -596,7 +674,7 @@ def _local_judge(qn):
         if any(k in qn for k in ("左上角", "越靠近左上")):
             return "对"
     if "auc" in qn:
-        if any(k in qn for k in ("05", "0.5", "0．5")) and any(k in qn for k in ("完美", "最好", "性能最好")):
+        if any(k in qn for k in ("05", "0.5", "0．5")) and any(k in qn for k in ("完美", "最好", "性能最好")) and not any(k in qn for k in ("不是", "并非")):
             return "错"
         if any(k in qn for k in ("越大", "越接近1", "越接近 1")) and any(k in qn for k in ("越好", "性能", "区分")):
             return "对"
@@ -604,19 +682,24 @@ def _local_judge(qn):
             return "对"
     # K6 多头注意力
     if "多头注意力" in qn:
-        if any(k in qn for k in ("一次", "没有区别", "等价于单头", "不需要投影")):
+        if any(k in qn for k in ("一次", "没有区别", "等价于单头", "不需要投影", "不能并行", "无法并行", "不能提高")):
             return "错"
-        if any(k in qn for k in ("子空间", "并行", "不同表示")):
+        if any(k in qn for k in ("子空间", "并行", "不同表示")) and not any(k in qn for k in ("没有", "不能", "无法", "不是", "并非", "不需要")):
             return "对"
     # K7 检测指标与机器人控制
-    if "目标检测" in qn and any(k in qn for k in ("评价指标", "评估指标", "指标")) and any(k in qn for k in ("map", "iou", "精确率", "召回率", "平均精度")) and not any(k in qn for k in ("不是", "不包括")):
+    if "目标检测" in qn and any(k in qn for k in ("评价指标", "评估指标", "指标")) and any(k in qn for k in ("map", "iou", "精确率", "召回率", "平均精度")) and not any(k in qn for k in ("不是", "不包括", "不包含", "不能", "没有")):
         return "对"
-    if "map" in qn and any(k in qn for k in ("平均精度", "均值")) and "不是" not in qn:
-        return "对"
-    if "nms" in qn and any(k in qn for k in ("重复", "冗余", "抑制")) and "不是" not in qn:
+    if "map" in qn and any(k in qn for k in ("平均精度", "均值")):
+        if not any(k in qn for k in ("不是", "不表示", "不能", "并非", "不等于", "不意味着")):
+            return "对"
+    if "nms" in qn and any(k in qn for k in ("重复", "冗余", "抑制")) and not any(k in qn for k in ("不是", "不去除", "不抑制", "不能", "无法", "不会", "不需要")):
         return "对"
     if "pid" in qn:
-        if ("p" in qn and "积分" in qn and "比例" not in qn) or "p表示积分" in qn or "p代表积分" in qn:
+        if any(k in qn for k in ("p表示积分", "p代表积分", "p是积分", "i表示比例", "i代表比例", "d表示比例", "d代表比例")):
+            return "错"
+        if any(k in qn for k in ("p表示比例", "p代表比例", "i表示积分", "i代表积分", "d表示微分", "d代表微分")):
+            return "对"
+        if any(k in qn for k in ("p表示", "p代表", "p是", "i表示", "i代表", "i是")) and "比例" not in qn and "积分" not in qn:
             return "错"
         if all(k in qn for k in ("比例", "积分", "微分")):
             return "对"
@@ -626,7 +709,9 @@ def _local_judge(qn):
         if "有反馈" in qn and "没有反馈" not in qn:
             return "错"
     if "闭环控制" in qn or "反馈控制" in qn:
-        if any(k in qn for k in ("反馈", "偏差")) and "不是" not in qn:
+        if any(k in qn for k in ("没有反馈", "无反馈", "不反馈", "不依赖反馈", "不需要反馈", "无需反馈", "不必反馈", "不使用反馈", "不利用反馈")):
+            return "错"
+        if any(k in qn for k in ("反馈", "偏差")) and not any(k in qn for k in ("不是", "并非")):
             return "对"
     # 机器学习 / 深度学习
     if "无监督学习" in qn and "标签" in qn:
@@ -639,6 +724,8 @@ def _local_judge(qn):
             return "错"
         return "对"
     if ("k-means" in qn or "k均值" in qn) and "标签" in qn:
+        if any(k in qn for k in ("不需要指定", "无需指定", "不用指定", "不需要给定", "不需要输入", "不必指定", "不用设定", "不需要事先", "无需事先")):
+            return "错"
         if any(k in qn for k in ("不需要标签", "无需标签", "不用标签", "无标签", "无需人工标注", "不需要人工标注")):
             return "对"
         if any(k in qn for k in ("需要标签", "有标签", "使用标签")):
@@ -648,6 +735,8 @@ def _local_judge(qn):
             return "错"
         return "对"
     if ("k-means" in qn or "k均值" in qn) and _kw_in(qn, "监督学习"):
+        if any(k in qn for k in ("不是", "不属于", "并非")):
+            return "对"
         return "错"
     if "聚类" in qn and (_kw_in(qn, "监督学习") or "无监督学习" in qn):
         if any(k in qn for k in ("不属于监督学习", "不是监督学习", "不属于有监督", "不是有监督")):
@@ -663,14 +752,20 @@ def _local_judge(qn):
         if any(k in qn for k in ("不能", "无法", "不用于", "不可以")):
             return "错"
         return "对"
-    if "bagging" in qn and "方差" in qn and any(k in qn for k in ("降低", "减少", "减小")):
-        if any(k in qn for k in ("不能", "无法", "不会", "增大", "增加")):
+    if "bagging" in qn and "方差" in qn:
+        if any(k in qn for k in ("不会增大", "不增大", "不会增加", "不增加")):
+            return "对"
+        if any(k in qn for k in ("不能降低", "无法降低", "不会降低", "不降低", "不能减少", "无法减少", "不会减少", "不减少", "不减小", "增大方差", "增加方差")):
             return "错"
-        return "对"
-    if "boosting" in qn and "偏差" in qn and any(k in qn for k in ("降低", "减少", "减小")):
-        if any(k in qn for k in ("不能", "无法", "不会", "增大", "增加")):
+        if any(k in qn for k in ("降低", "减少", "减小")):
+            return "对"
+    if "boosting" in qn and "偏差" in qn:
+        if any(k in qn for k in ("不会增大", "不增大", "不会增加", "不增加")):
+            return "对"
+        if any(k in qn for k in ("不能降低", "无法降低", "不会降低", "不降低", "不能减少", "无法减少", "不会减少", "不减少", "不减小", "增大偏差", "增加偏差")):
             return "错"
-        return "对"
+        if any(k in qn for k in ("降低", "减少", "减小")):
+            return "对"
     if "l2" in qn and "正则" in qn and "稀疏" in qn:
         if any(k in qn for k in ("不会产生稀疏", "不产生稀疏", "不能产生稀疏", "不会导致稀疏", "不稀疏")):
             return "对"
@@ -682,17 +777,19 @@ def _local_judge(qn):
             return "错"
         return "对"
     if "relu" in qn and "梯度消失" in qn:
-        if any(k in qn for k in ("不能缓解", "无法缓解", "不能解决", "无法解决", "不能避免", "无法避免")):
+        if any(k in qn for k in ("不能缓解", "无法缓解", "不能解决", "无法解决", "不会缓解", "不会解决", "不能避免", "无法避免")):
             return "错"
-        if any(k in qn for k in ("导致梯度", "产生梯度", "引发梯度", "加剧梯度")):
+        if any(k in qn for k in ("导致梯度", "产生梯度", "引发梯度", "加剧梯度")) and not any(k in qn for k in ("不会", "不导致", "不产生", "不引发", "不加剧", "不能", "无法")):
             return "错"
-        if any(k in qn for k in ("不会产生", "不会出现", "不会导致", "不产生", "缓解", "避免", "解决")):
+        if any(k in qn for k in ("不会产生", "不会出现", "不会导致", "不产生", "不能导致", "无法导致", "缓解", "避免", "解决")):
             return "对"
         return None
     if "sigmoid" in qn and "梯度消失" in qn:
-        if any(k in qn for k in ("缓解", "避免")):
+        if any(k in qn for k in ("不会导致", "不会产生", "不会出现", "不能导致", "不能产生", "无法导致")):
             return "错"
-        if any(k in qn for k in ("不会", "不能", "不")):
+        if any(k in qn for k in ("不能缓解", "无法缓解", "不会缓解", "不能解决", "无法解决", "不能避免", "无法避免")):
+            return "对"
+        if any(k in qn for k in ("缓解", "避免", "解决")):
             return "错"
         return "对"
     if "dropout" in qn and any(k in qn for k in ("测试", "推理")):
@@ -709,16 +806,23 @@ def _local_judge(qn):
             return "错"
         return "对"
     if "lstm" in qn and "梯度消失" in qn:
-        if any(k in qn for k in ("不能", "无法", "不会缓解", "导致梯度", "产生梯度", "加剧梯度", "不会导致梯度", "不会产生梯度")):
+        if any(k in qn for k in ("不能缓解", "无法缓解", "不会缓解", "不能解决", "无法解决", "不会解决", "不能避免", "无法避免")):
             return "错"
-        if any(k in qn for k in ("缓解", "解决", "避免", "抑制", "克服", "不会出现")):
+        if any(k in qn for k in ("导致梯度消失", "产生梯度消失", "加剧梯度消失")) and not any(k in qn for k in ("不会", "不导致", "不产生", "不加剧", "不能", "无法")):
+            return "错"
+        if any(k in qn for k in ("缓解", "解决", "避免", "抑制", "克服", "不会导致", "不会产生", "不会出现", "不产生", "不能导致", "无法导致")):
             return "对"
         return None
-    if "adam" in qn and "优化器" in qn:
-        if any(k in qn for k in ("不是", "不属于", "并非")):
+    if "adam" in qn:
+        if any(k in qn for k in ("不是", "不属于", "并非", "不能自适应", "不能调整", "不会自适应", "不能自动调整", "不是自适应")):
             return "错"
-        return "对"
+        if any(k in qn for k in ("手动", "人工调整", "人为调整")) and any(k in qn for k in ("学习率", "调整", "调节")):
+            return "对" if any(k in qn for k in ("不需要", "无需", "不用", "不必")) else "错"
+        if "优化器" in qn and any(k in qn for k in ("是一种", "是一个", "属于", "是优化器")) and not any(k in qn for k in ("β", "参数", "学习率", "动量", "回归", "分类", "只能")):
+            return "对"
     if "交叉熵" in qn and "回归" in qn and "分类" not in qn:
+        if any(k in qn for k in ("不用于", "不是", "并非", "不能", "不适用")):
+            return "对"
         return "错"
     return None
 
@@ -734,66 +838,99 @@ def _local_blank(stem, qn):
         return "标签"
     if _kw_in(qn, "监督学习") and re.search(r"(需要|使用|采用)\s*[_＿]{2,}\s*[。.]?\s*$", raw):
         return "标签"
-    if "深度优先搜索" in qn and any(k in qn for k in ("采用", "使用", "实现")) and any(k in qn for k in ("数据结构", "实现")):
+    if "深度优先搜索" in qn and not any(k in qn for k in ("不使用", "不采用", "不用", "不需要")) and re.search(r"深度优先搜索.{0,8}(?:采用|使用|用)\s*[_＿]+\s*(?:数据结构)?\s*(?:实现)?", raw):
         return "栈"
-    if "广度优先搜索" in qn and any(k in qn for k in ("采用", "使用", "实现")) and any(k in qn for k in ("数据结构", "实现")):
+    if "广度优先搜索" in qn and not any(k in qn for k in ("不使用", "不采用", "不用", "不需要")) and re.search(r"广度优先搜索.{0,8}(?:采用|使用|用)\s*[_＿]+\s*(?:数据结构)?\s*(?:实现)?", raw):
         return "队列"
-    if "专家系统" in qn and "知识库" in qn and "推理机" not in qn and any(k in qn for k in ("组成", "包括", "核心", "和", "与", "、")):
+    if "专家系统" in qn and "知识库" in qn and "推理机" not in qn and re.search(r"专家系统.{0,10}(?:由|包括|包含).{0,10}知识库.{0,10}(?:和|与|及|、)\s*[_＿]+", raw):
         return "推理机"
-    if "贝叶斯网络" in qn and "有向" not in qn and "无环" not in qn and re.search(r"[_＿]{2,}\s*图", str(stem or "")):
+    if "贝叶斯网络" in qn and not any(k in qn for k in ("不是", "并非", "不属于", "没有", "不能")) and "有向" not in qn and "无环" not in qn and re.search(r"[_＿]{2,}\s*图", str(stem or "")):
         return "有向无环"
-    if "模糊" in qn and any(k in qn for k in ("程度", "称为", "叫做")):
+    if "模糊集合" in qn and not any(k in qn for k in ("不是", "并非", "不称为", "不能")) and re.search(r"模糊集合.{0,24}(?:程度).{0,8}(?:称为|叫做|叫作|是)\s*[_＿]+", raw):
         return "隶属度"
-    if "遗传算法" in qn and "选择" in qn and "交叉" in qn and "变异" not in qn:
+    if "遗传算法" in qn and not any(k in qn for k in ("不包括", "不包含", "没有", "不是", "并非")) and "选择" in qn and "交叉" in qn and "变异" not in qn and re.search(r"遗传算法.{0,24}(?:选择|交叉).{0,12}(?:和|与|及|、)\s*[_＿]+", raw):
         return "变异"
-    if "蚁群" in qn and "信息素" not in qn and any(k in qn for k in ("传递", "浓度", "留下", "信息")):
+    if "蚁群" in qn and not any(k in qn for k in ("不通过", "没有", "不是", "不能")) and re.search(r"蚁群.{0,12}(?:通过|利用|依靠)\s*[_＿]+\s*(?:进行|来)?信息传递", raw):
         return "信息素"
-    if "位置编码" in qn and "信息" in qn and any(k in qn for k in ("注入", "提供", "编码")):
+    if "位置编码" in qn and not any(k in qn for k in ("不需要", "无需", "不必", "不注入", "不提供", "无关")) and re.search(r"位置编码.{0,12}(?:注入|引入|提供)\s*[_＿]+\s*(?:位置)?信息", raw):
         return "顺序"
-    if "最大池化" in qn and "最大池化" in str(stem or "") and any(k in qn for k in ("取", "输出")):
+    if "最大池化" in qn and "平均池化" not in qn and "分别" not in qn and not any(k in qn for k in ("不是", "并非", "不能", "不取")) and re.search(r"最大池化.{0,12}(?:取|输出)\s*[_＿]+", raw):
         return "最大值"
     # K1 极小极大
-    if any(k in qn for k in ("极大极小", "极小极大", "minimax")):
-        if "max" in qn and any(k in qn for k in ("取", "选择", "值")):
+    if any(k in qn for k in ("极大极小", "极小极大", "minimax")) and "复杂度" not in qn and not any(k in qn for k in ("不取", "不是", "并非")):
+        if "max" in qn and re.search(r"max.{0,10}(?:取|选择|值).{0,8}[_＿]+", raw, re.I):
             return "最大值"
-        if "min" in qn and any(k in qn for k in ("取", "选择", "值")):
+        if "min" in qn and re.search(r"min.{0,10}(?:取|选择|值).{0,8}[_＿]+", raw, re.I):
             return "最小值"
     # K2 谓词逻辑
-    if "全称量词" in qn and any(k in qn for k in ("符号", "表示", "记作")):
+    if "全称量词" in qn and not any(k in qn for k in ("不用", "不是", "并非", "不能")) and (re.search(r"全称量词.{0,12}[_＿]+\s*(?:表示|记作)", raw) or re.search(r"全称量词.{0,8}(?:符号|记作)(?:是|为)?\s*[_＿]+", raw)):
         return "∀"
-    if "存在量词" in qn and any(k in qn for k in ("符号", "表示", "记作")):
+    if "存在量词" in qn and not any(k in qn for k in ("不用", "不是", "并非", "不能")) and (re.search(r"存在量词.{0,12}[_＿]+\s*(?:表示|记作)", raw) or re.search(r"存在量词.{0,8}(?:符号|记作)(?:是|为)?\s*[_＿]+", raw)):
         return "∃"
     # K3 证据理论
     if "证据理论" in qn or "mass" in qn:
-        if "信任函数" in qn or "bel" in qn:
+        if not any(k in qn for k in ("不记作", "不是", "并非")) and re.search(r"(?:信任函数|bel).{0,4}(?:记作|简记作?|符号是)\s*[_＿]+", raw, re.I):
             return "Bel"
-        if "似然函数" in qn or "pl" in qn:
+        if not any(k in qn for k in ("不记作", "不是", "并非")) and re.search(r"(?:似然函数|pl).{0,4}(?:记作|简记作?|符号是)\s*[_＿]+", raw, re.I):
             return "Pl"
-        if "mass" in qn and any(k in qn for k in ("基本", "称为", "函数")):
-            return "基本概率分配"
+        if "mass" in qn and not any(k in qn for k in ("之和", "等于", "归一", "为1", "为0")):
+            if (re.search(r"mass(?:函数)?\s*(?:是|称为|叫作|叫做)\s*[_＿]+", raw, re.I)
+                    or re.search(r"[_＿]+\s*(?:称为|叫作|叫做)\s*(?:mass|基本概率分配)", raw, re.I)
+                    or re.search(r"mass(?:函数)?(?:的)?(?:中文)?(?:名称|含义|全称)(?:是|为)\s*[_＿]+", raw, re.I)):
+                return "基本概率分配"
     # K4 STRIPS
     if "strips" in qn and any(k in qn for k in ("前提", "效果", "三要素", "组成")):
-        return "前提条件和效果"
+        if re.search(r"[_＿]{2,}\s*(和|与|及)\s*效果", raw):
+            return "前提条件"
+        if re.search(r"前提条件?\s*(和|与|及)\s*[_＿]{2,}", raw):
+            return "效果"
+        if re.search(r"由\s*[_＿]{2,}\s*组成", raw):
+            return "前提条件和效果"
+        if any(k in qn for k in ("三要素", "组成", "包括")) and not re.search(r"[_＿]{2,}", raw):
+            return "前提条件和效果"
     # K5 ROC / AUC
     if "roc" in qn:
+        _xm = re.search(r"[_＿]{2,}", raw)
+        _before = raw[:_xm.start()] if _xm else raw
+        _lx = max(_before.rfind(k) for k in ("横轴", "横坐标", "x轴"))
+        _ly = max(_before.rfind(k) for k in ("纵轴", "纵坐标", "y轴"))
+        if "分别" in qn and _lx >= 0 and _ly >= 0:
+            return None
+        if _lx >= 0 or _ly >= 0:
+            if _ly > _lx:
+                return "真正率"
+            if _lx >= 0:
+                return "假正率"
         if any(k in qn for k in ("横轴", "横坐标", "x轴")):
             return "假正率"
         if any(k in qn for k in ("纵轴", "纵坐标", "y轴")):
             return "真正率"
-    if "auc" in qn and any(k in qn for k in ("面积", "含义", "定义", "等于")):
-        return "ROC曲线下面积"
+    if "auc" in qn and not any(k in qn for k in ("不等于", "不是", "并非")):
+        if re.search(r"auc.{0,6}(?:为|等于|取|=)?\s*0?\.?5\s*(?:时)?(?:表示|说明|相当于|意味着)\s*[_＿]+", raw, re.I):
+            return "随机猜测"
+        if re.search(r"auc.{0,6}(?:等于|为|取|=)?\s*[_＿]+\s*(?:时)?(?:表示|说明|相当于|意味着)\s*随机猜测", raw, re.I):
+            return "0.5"
+        if re.search(r"auc.{0,6}(?:的)?(?:含义|定义|全称)(?:是|为)?\s*[_＿]+", raw, re.I):
+            return "ROC曲线下面积"
+        if re.search(r"auc.{0,4}等于\s*[_＿]+", raw, re.I) and not any(k in qn for k in ("表示", "说明", "意味着", "相当于", "随机猜测")):
+            return "ROC曲线下面积"
     # K6 多头注意力
-    if "多头注意力" in qn:
-        if any(k in qn for k in ("维度", "每个头", "单头")):
+    if "多头注意力" in qn and not any(k in qn for k in ("不是", "并非", "不能")):
+        if re.search(r"(?:每个头|单头).{0,6}维度.{0,4}(?:为|是)\s*[_＿]+|多头注意力.{0,8}维度(?:为|是)\s*[_＿]+", raw):
             return "d_model/h"
-        if any(k in qn for k in ("投影", "子空间", "本质")):
+        if re.search(r"多头注意力.{0,24}(?:投影|映射|学习|得到|形成|构成)(?:到|为|成)?(?:多个|不同|不同的|若干个)?\s*[_＿]+", raw):
             return "子空间"
     # K7 检测指标与机器人控制
-    if "map" in qn and any(k in qn for k in ("全称", "含义", "称为", "指标")):
+    if "map" in qn and re.search(r"map.{0,8}(?:中文)?(?:全称|含义|称为)(?:是|为)?\s*[_＿]+", raw, re.I):
         return "平均精度均值"
-    if "nms" in qn and any(k in qn for k in ("全称", "含义", "作用", "称为")):
+    if "nms" in qn and re.search(r"nms.{0,8}(?:的)?(?:全称|中文含义|含义|作用)(?:是|为)?\s*[_＿]+", raw, re.I):
         return "非极大值抑制"
     if "pid" in qn:
+        _pm = re.search(r"[_＿]{2,}", raw)
+        if _pm:
+            _hits = list(re.finditer(r"(?<![a-z])([pid])\s*(?:表示|代表|指|是|为)", raw[:_pm.start()].lower()))
+            if _hits:
+                return {"p": "比例", "i": "积分", "d": "微分"}[_hits[-1].group(1)]
         if any(k in qn for k in ("i表示", "i代表", "i指", "i是", "i为")):
             return "积分"
         if any(k in qn for k in ("d表示", "d代表", "d指", "d是", "d为")):
@@ -804,34 +941,38 @@ def _local_blank(stem, qn):
         missing = [p for p in parts if p not in qn]
         if len(missing) == 1:
             return missing[0]
-        return "比例"
     # 机器学习 / 深度学习
-    if "无监督学习" in qn and any(k in qn for k in ("标签", "标注", "数据")):
-        return "无标签"
-    if _kw_in(qn, "监督学习") and any(k in qn for k in ("标签", "标注", "数据")):
-        return "有标签"
-    if ("k-means" in qn or "k均值" in qn) and "学习" in qn:
+    if "无监督学习" in qn and re.search(r"(属于|是一种|是)\s*[_＿]{2,}\s*学习", raw):
         return "无监督"
-    if "l1" in qn and "正则" in qn and any(k in qn for k in ("解", "产生", "得到")):
+    if _kw_in(qn, "监督学习") and re.search(r"(属于|是一种|是)\s*[_＿]{2,}\s*学习", raw):
+        return "监督"
+    if "无监督学习" in qn and re.search(r"(?:通常|一般)?(?:使用|利用|输入|基于)\s*[_＿]+\s*的?数据", raw):
+        return "无标签"
+    if _kw_in(qn, "监督学习") and re.search(r"(?:通常|一般)?(?:使用|利用|输入|基于)\s*[_＿]+\s*的?数据", raw):
+        return "有标签"
+    if ("k-means" in qn or "k均值" in qn) and not any(k in qn for k in ("不是", "并非", "不属于")) and re.search(r"(?:k-means|k均值).{0,8}(?:属于|是一种|是)\s*[_＿]+\s*学习", raw, re.I):
+        return "无监督"
+    if "l1" in qn and "正则" in qn and not any(k in qn for k in ("不会", "不能", "无法", "不产生")) and re.search(r"l1.{0,10}正则.{0,8}(?:产生|得到|导致|获得)\s*[_＿]+\s*解?", raw, re.I):
         return "稀疏"
-    if "bagging" in qn and any(k in qn for k in ("降低", "减少", "方差")):
+    if "bagging" in qn and re.search(r"bagging.{0,8}(?:主要)?降低\s*[_＿]+", raw, re.I):
         return "方差"
-    if "boosting" in qn and any(k in qn for k in ("降低", "减少", "偏差")):
+    if "boosting" in qn and re.search(r"boosting.{0,8}(?:主要)?降低\s*[_＿]+", raw, re.I):
         return "偏差"
     if "relu" in qn:
+        _rm = re.search(r"[_＿]{2,}", raw)
+        _rprefix = raw[:_rm.start()] if _rm else raw
+        _deriv = any(k in _rprefix for k in ("导数", "斜率", "梯度"))
         if any(k in qn for k in ("大于0", "大于零", ">0", "正数", "为正")):
-            return "x"
+            return "1" if _deriv else "x"
         if any(k in qn for k in ("小于0", "小于零", "<0", "负数", "为负")):
             return "0"
-        if any(k in qn for k in ("定义", "表达式", "公式")):
+        if any(k in qn for k in ("定义", "表达式", "公式")) and "表示" not in qn and re.search(r"relu.{0,10}(?:定义|表达式|公式)(?:为|是|为：)?\s*[_＿]+", raw, re.I):
             return "max(0,x)"
-    if "dropout" in qn and any(k in qn for k in ("防止", "作用", "缓解")):
+    if "dropout" in qn and re.search(r"dropout.{0,12}(?:用于|用来|作用是|目的是|可以)?防止\s*[_＿]+", raw, re.I):
         return "过拟合"
-    if "lstm" in qn and any(k in qn for k in ("门", "遗忘门", "输入门", "输出门")):
-        return "输出门"
-    if "卷积" in qn and any(k in qn for k in ("权值共享", "减少", "参数")):
+    if "卷积" in qn and "池化" not in qn and re.search(r"卷积.{0,12}(?:减少|降低)\s*[_＿]+", raw):
         return "参数"
-    if "adam" in qn and any(k in qn for k in ("优化器", "算法", "是")):
+    if "adam" in qn and re.search(r"adam(?:优化器)?(?:算法)?\s*(?:是|属于|称为|叫做)(?:一种|一个|一类)?\s*[_＿]{2,}", raw, re.I):
         return "优化器"
     return None
 
@@ -839,7 +980,7 @@ def _local_blank(stem, qn):
 def local_answer(stem, options, kind):
     """K1–K7 本地确定性概念规则入口。kind ∈ judge/multi/single/blank；认不准返回 None。"""
     kind = kind if kind in ("judge", "multi", "single", "blank") else "single"
-    qn = _norm(stem)
+    qn = _norm(stem).replace("非监督学习", "无监督学习")
     if kind == "judge":
         return _local_judge(qn)
     if kind == "multi":
@@ -862,7 +1003,7 @@ def canonicalize_single(stem, options, letter):
 def canonicalize_multi(stem, options, letters):
     """多选题的确定性教材结论纠正。只在题干与选项字面都明确命中时出手。"""
     qn = _norm(stem)
-    if "图像分割" in qn and "不属于" not in qn and "不是" not in qn:
+    if "图像分割" in qn and not any(k in qn for k in ("不属于", "不是", "不包括", "不包含", "不能", "错误", "不正确")):
         hit = ""
         for kw in ("边缘", "阈值", "区域"):
             got = _find_letter(options, kw)
@@ -872,7 +1013,7 @@ def canonicalize_multi(stem, options, letters):
             return "".join(sorted(set(hit)))
     if (("服务机器人" in qn or "服务机器" in qn)
             and ("应用方向" in qn or "划分" in qn)
-            and "不属于" not in qn and "不是" not in qn):
+            and not any(k in qn for k in ("不属于", "不是", "不包括", "不包含", "不能", "错误", "不正确"))):
         hit = ""
         for opt in options or []:
             on = _norm(opt)
@@ -881,10 +1022,10 @@ def canonicalize_multi(stem, options, letters):
         if len(set(hit)) >= 2:
             return "".join(sorted(set(hit)))
     if ("智能问答" in qn and ("按领域" in qn or "可划分" in qn)
-            and "不属于" not in qn and "不是" not in qn and len(options or []) >= 3):
+            and not any(k in qn for k in ("不属于", "不是", "不包括", "不包含", "不能", "错误", "不正确")) and len(options or []) >= 3):
         kinds = [("开放" in _norm(o)) or ("特定" in _norm(o)) or ("常用问题" in _norm(o))
                  or ("常见问题" in _norm(o)) for o in options or []]
-        if sum(kinds) == len(options):
+        if sum(kinds) >= 2:
             return "".join(chr(65 + i) for i, ok in enumerate(kinds) if ok)
     return letters
 

@@ -764,15 +764,21 @@ def _local_judge(qn):
             return "对"
     # 机器学习 / 深度学习
     if "无监督学习" in qn and "标签" in qn:
+        if any(k in qn for k in ("并非不需要标签", "不是不需要标签", "并非无需标签", "不是无需标签", "并非无标签", "不是无标签")):
+            return "错"
         if any(k in qn for k in ("不需要标签", "无需标签", "不用标签", "不使用标签", "无标签", "没有标签", "不含标签")):
             return "对"
         if any(k in qn for k in ("需要标签", "有标签", "使用有标签", "使用标签", "含有标签", "包含标签")):
             return "错"
     if _kw_in(qn, "监督学习") and "标签" in qn:
+        if any(k in qn for k in ("并非不需要标签", "不是不需要标签", "并非无需标签", "不是无需标签")):
+            return "对"
         if any(k in qn for k in ("不需要标签", "无需标签", "不用标签", "不使用标签", "没有标签", "无标签", "不含标签", "不一定需要标签", "不一定有标签", "未必需要标签", "未必有标签", "不是必须有标签", "不必有标签", "可有可无")):
             return "错"
         return "对"
     if ("k-means" in qn or "k均值" in qn) and "标签" in qn:
+        if any(k in qn for k in ("并非不需要标签", "不是不需要标签", "并非无需标签", "不是无需标签", "并非无需人工标注", "并非不需要人工标注")):
+            return "错"
         if any(k in qn for k in ("不需要指定", "无需指定", "不用指定", "不需要给定", "不需要输入", "不必指定", "不用设定", "不需要事先", "无需事先")):
             return "错"
         if any(k in qn for k in ("不需要标签", "无需标签", "不用标签", "无标签", "无需人工标注", "不需要人工标注")):
@@ -780,7 +786,7 @@ def _local_judge(qn):
         if any(k in qn for k in ("需要标签", "有标签", "使用标签")):
             return "错"
     if ("k-means" in qn or "k均值" in qn) and "无监督" in qn:
-        if any(k in qn for k in ("不是无监督", "不属于无监督", "并非无监督")):
+        if any(k in qn for k in ("不是无监督", "不属于无监督", "并非无监督", "并非属于无监督", "不是属于无监督", "并非是无监督", "不是无监督学习")):
             return "错"
         return "对"
     if ("k-means" in qn or "k均值" in qn) and _kw_in(qn, "监督学习"):
@@ -794,11 +800,13 @@ def _local_judge(qn):
             return "对"
         return "错"
     if ("k-means" in qn or "k均值" in qn) and any(k in qn for k in ("指定", "k值", "簇数", "k个簇")):
-        if any(k in qn for k in ("不需要", "无需", "不用", "不必")):
+        if any(k in qn for k in ("不需要", "无需", "不用", "不必", "并非需要", "不是需要", "并非需要指定", "并非需要给定")):
             return "错"
         return "对"
     if "交叉验证" in qn and any(k in qn for k in ("评估", "选择", "泛化")):
-        if any(k in qn for k in ("不能", "无法", "不用于", "不可以", "不一定", "未必", "不用", "不需要", "不必要")):
+        if any(k in qn for k in ("并非不能", "不是不能", "并不是不能")):
+            return "对"
+        if any(k in qn for k in ("不能", "无法", "不用于", "不可以", "不一定", "未必", "不用", "不需要", "不必要", "并非", "不是", "不适用")):
             return "错"
         return "对"
     if "bagging" in qn and "方差" in qn:
@@ -820,7 +828,9 @@ def _local_judge(qn):
             return "对"
         return "错"
     if "l1" in qn and "正则" in qn and "稀疏" in qn:
-        if any(k in qn for k in ("不稀疏", "不会产生稀疏", "不产生稀疏", "不能产生稀疏", "不会导致稀疏", "不能使", "不具有稀疏", "没有稀疏", "无稀疏", "不具备稀疏")):
+        if any(k in qn for k in ("并非不具有稀疏", "不是不具有稀疏", "并非不稀疏", "不是不稀疏", "并非没有稀疏", "不是没有稀疏")):
+            return "对"
+        if any(k in qn for k in ("不稀疏", "不会产生稀疏", "不产生稀疏", "不能产生稀疏", "不会导致稀疏", "不能使", "不具有稀疏", "没有稀疏", "无稀疏", "不具备稀疏", "并非具有稀疏", "不是具有稀疏", "并非稀疏", "不是稀疏")):
             return "错"
         if any(k in qn for k in ("不会", "不能", "无法")):
             return "错"
@@ -847,6 +857,8 @@ def _local_judge(qn):
         if any(k in qn for k in ("随机丢弃", "丢弃", "仍然随机", "也随机", "继续随机")):
             return "错"
     if "池化" in qn and "可训练参数" in qn:
+        if any(k in qn for k in ("并非没有", "不是没有", "并非无", "不是无", "并非无可训练", "不是无可训练")):
+            return "错"
         if any(k in qn for k in ("没有", "无", "不含")):
             return "对"
         return "错"
@@ -875,6 +887,10 @@ def _local_judge(qn):
         if any(k in qn for k in ("不用于", "不是", "并非", "不能", "不适用")):
             return "对"
         return "错"
+    if "交叉熵" in qn and "分类" in qn and "回归" not in qn:
+        if any(k in qn for k in ("不用于", "不是", "并非", "不能", "不适用")):
+            return "错"
+        return "对"
     return None
 
 

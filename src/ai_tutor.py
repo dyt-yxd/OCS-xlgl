@@ -529,10 +529,13 @@ def _local_multi(qn, options):
 def _local_judge(qn):
     # K1 搜索与博弈
     if ("a*" in qn or "a＊" in qn) and ("启发" in qn or "h" in qn):
-        if "高估" in qn and "不高估" not in qn and any(k in qn for k in ("仍", "也能", "保证", "最优")):
-            return "错"
+        if any(k in qn for k in ("不可采纳", "高估")) and "不高估" not in qn and any(k in qn for k in ("最优", "保证")):
+            if any(k in qn for k in ("不能保证", "无法保证", "不能", "无法", "不一定", "未必", "并非一定", "不是一定")):
+                return "对"
+            if any(k in qn for k in ("仍", "也能", "保证", "最优")):
+                return "错"
         if any(k in qn for k in ("可采纳", "不高估")) and any(k in qn for k in ("最优", "保证")):
-            if any(k in qn for k in ("不能", "不会", "无法", "不一定", "未必")):
+            if any(k in qn for k in ("不能", "不会", "无法", "不一定", "未必", "并非一定", "不是一定", "并不一定")):
                 return "错"
             return "对"
     if "深度优先" in qn and any(k in qn for k in ("不一定", "未必", "不能", "无法", "不总能", "不能总", "不总是")) and any(k in qn for k in ("最优", "完备")) and "总能" not in qn.replace("不总能", ""):
@@ -577,16 +580,16 @@ def _local_judge(qn):
         if any(k in qn for k in ("01", "0到1", "0和1之间", "0~1")) and not any(k in qn for k in ("不能", "不是", "并非", "不在")):
             return "对"
     # K4 规划与群智能
-    if "遗传算法" in qn and any(k in qn for k in ("不一定", "未必", "不能", "无法")) and any(k in qn for k in ("全局最优", "最优解")) and "总能" not in qn:
+    if "遗传算法" in qn and any(k in qn for k in ("不一定", "未必", "不能", "无法", "并非一定", "不是一定", "并不一定", "并非总能", "不是总能")) and any(k in qn for k in ("全局最优", "最优解")):
         return "对"
-    if "遗传算法" in qn and any(k in qn for k in ("一定", "必然", "总能")) and any(k in qn for k in ("全局最优", "最优解")) and not any(k in qn for k in ("不一定", "未必", "不能", "无法")):
+    if "遗传算法" in qn and any(k in qn for k in ("一定", "必然", "总能")) and any(k in qn for k in ("全局最优", "最优解")) and not any(k in qn for k in ("不一定", "未必", "不能", "无法", "并非", "不是", "并不")):
         return "错"
     if "遗传算法" in qn and all(k in qn for k in ("选择", "交叉", "变异")) and not any(k in qn for k in ("不包括", "不包含", "没有", "不是", "并非", "不需要", "无需", "不用")):
         return "对"
     if "蚁群" in qn and "信息素" in qn and any(k in qn for k in ("正反馈", "反馈")) and "负反馈" not in qn and not any(k in qn for k in ("不使用", "没有", "不是", "不能", "并非", "不通过", "不依赖", "不利用", "无需")):
         return "对"
     if "模拟退火" in qn and any(k in qn for k in ("差解", "较差解", "劣解")):
-        if any(k in qn for k in ("不会", "从不", "拒绝", "不能", "无法", "不接受")):
+        if any(k in qn for k in ("不会", "从不", "拒绝", "不能", "无法", "不接受", "并非", "不是", "并不")):
             return "错"
         if any(k in qn for k in ("概率", "可能")):
             return "对"
@@ -614,7 +617,7 @@ def _local_judge(qn):
     # K6 Transformer / 注意力
     if "transformer" in qn and ("rnn" in qn or "循环神经网络" in qn):
         if any(k in qn for k in ("必须", "只能", "依赖")):
-            return "对" if any(k in qn for k in ("不需要", "不依赖", "不必", "不必须", "无需")) else "错"
+            return "对" if any(k in qn for k in ("不需要", "不依赖", "不必", "不必须", "无需", "并非", "不是", "并不")) else "错"
     if "位置编码" in qn:
         if any(k in qn for k in ("不需要", "无需", "不必", "不提供", "无关", "不能提供", "不注入", "不包含", "不含", "不表示", "不能表示", "没有", "不具备", "不是", "并非")):
             return "错"
@@ -753,11 +756,15 @@ def _local_judge(qn):
         if all(k in qn for k in ("比例", "积分", "微分")):
             return "对"
     if "开环控制" in qn:
-        if any(k in qn for k in ("没有反馈", "无反馈", "不反馈")) and "不是" not in qn:
+        if any(k in qn for k in ("并非没有反馈", "不是没有反馈", "并非无反馈", "不是无反馈")):
+            return "错"
+        if any(k in qn for k in ("没有反馈", "无反馈", "不反馈")) and not any(k in qn for k in ("不是", "并非")):
             return "对"
-        if "有反馈" in qn and "没有反馈" not in qn:
+        if "有反馈" in qn and not any(k in qn for k in ("没有反馈", "并非没有", "不是没有")):
             return "错"
     if "闭环控制" in qn or "反馈控制" in qn:
+        if any(k in qn for k in ("并非没有反馈", "不是没有反馈", "并非无反馈", "不是无反馈")):
+            return "对"
         if any(k in qn for k in ("没有反馈", "无反馈", "不反馈", "不依赖反馈", "不需要反馈", "无需反馈", "不必反馈", "不使用反馈", "不利用反馈", "不依靠反馈", "不基于反馈", "不用反馈", "不走反馈")):
             return "错"
         if any(k in qn for k in ("反馈", "偏差")) and not any(k in qn for k in ("不是", "并非")):

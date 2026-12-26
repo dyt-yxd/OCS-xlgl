@@ -621,6 +621,13 @@ def _local_judge(qn):
         if any(k in qn for k in ("顺序", "次序", "位置信息")):
             return "对"
     if ("自注意力" in qn or "缩放点积" in qn) and any(k in qn for k in ("缩放", "√", "sqrt", "除以")) and any(k in qn for k in ("梯度消失", "softmax", "点积过大", "稳定性", "稳定", "点积", "防止")):
+        if "梯度消失" in qn:
+            if any(k in qn for k in ("不能缓解", "无法缓解", "不会缓解", "不能避免", "无法避免", "不会避免", "不能防止", "无法防止", "不能解决", "无法解决", "不能减少", "无法减少", "不会减少", "不能抑制", "无法抑制")):
+                return "错"
+            if any(k in qn for k in ("不会导致", "不会引起", "避免", "防止", "缓解", "解决", "减少", "抑制", "不易")):
+                return "对"
+            if any(k in qn for k in ("导致", "引起", "造成", "产生", "加重", "会出现", "存在")):
+                return "错"
         if any(k in qn for k in ("不能", "不会", "无法", "不可以", "不需要", "无需", "不用")):
             return "错"
         return "对"
@@ -960,9 +967,9 @@ def _local_blank(stem, qn):
             return "ROC曲线下面积"
     # K6 多头注意力
     if "多头注意力" in qn and not any(k in qn for k in ("不是", "并非", "不能")):
-        if re.search(r"(?:每个头|单头).{0,6}维度.{0,4}(?:为|是)\s*[_＿]+|多头注意力.{0,8}维度(?:为|是)\s*[_＿]+", raw):
+        if re.search(r"(?:每个头|单头).{0,6}维度.{0,4}(?:为|是)\s*[_＿]+", raw):
             return "d_model/h"
-        if re.search(r"多头注意力.{0,24}(?:投影|映射|学习|得到|形成|构成)(?:到|为|成)?(?:多个|不同|不同的|若干个|的)*\s*[_＿]+", raw):
+        if "拼接" not in qn and any(k in qn for k in ("多个", "不同", "若干")) and re.search(r"(?:投影|映射|学习|形成|构成)(?:到|为|成)?(?:多个|不同|不同的|若干个|的)*\s*[_＿]+", raw):
             return "子空间"
     # K7 检测指标与机器人控制
     if "map" in qn and re.search(r"map.{0,8}(?:中文)?(?:全称|含义|称为)(?:是|为)?\s*[_＿]+", raw, re.I):

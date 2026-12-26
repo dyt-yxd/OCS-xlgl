@@ -874,6 +874,8 @@ def _local_judge(qn):
     if "dropout" in qn and any(k in qn for k in ("测试", "推理")):
         if any(k in qn for k in ("并非随机", "不是随机", "并非丢弃", "不是丢弃", "并非进行", "不是进行")):
             return "对"
+        if any(k in qn for k in ("不缩放", "不进行缩放", "不需要缩放", "不用缩放", "无需缩放", "不关闭", "不关闭dropout")):
+            return "错"
         if any(k in qn for k in ("不丢弃", "不随机", "关闭", "缩放", "不进行", "不用")):
             return "对"
         if any(k in qn for k in ("随机丢弃", "丢弃", "仍然随机", "也随机", "继续随机")):

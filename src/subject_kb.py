@@ -1306,6 +1306,18 @@ def _judge(qn):
             if any(k in qn for k in ("不一定", "未必", "不必然", "并不必然", "不意味着", "不等于", "并不能", "不能说明", "不能推出", "不代表", "并不代表")):
                 return "对"
             return "错"
+    # 离散数学：原命题↔逆否命题、逆命题↔否命题等价；其余组合不一定等价
+    if "等价" in qn or "等值" in qn:
+        _neg_eq = any(k in qn for k in ("不等价", "并不等价", "不一定等价", "未必等价", "并非等价", "不是等价", "不等值"))
+        if "逆否命题" in qn:
+            if "原命题" in qn and "逆命题" not in qn and "否命题" not in qn.replace("逆否命题", ""):
+                return "错" if _neg_eq else "对"
+            if "逆命题" in qn or "否命题" in qn.replace("逆否命题", ""):
+                return "对" if _neg_eq else "错"
+        elif "逆命题" in qn and "否命题" in qn:
+            return "错" if _neg_eq else "对"
+        elif "原命题" in qn and ("逆命题" in qn or "否命题" in qn):
+            return "对" if _neg_eq else "错"
     # 近现代史常见混淆：五四运动是新民主主义革命（不是旧民主主义革命）的开端；它不是近代史开端
     if "五四运动" in qn and "近代史" in qn and any(k in qn for k in ("开端", "开始", "标志")):
         _neg = any(k in qn for k in ("不是", "并非", "没有", "未", "不属于"))

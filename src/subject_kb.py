@@ -1126,6 +1126,9 @@ def _multi(qn, options):
 
 
 def _judge(qn):
+    # 计算机组成原理：程序计数器存放下一条指令的地址，“不/不用于/不是用于存放”为错
+    if any(k in qn for k in ("程序计数器", "pc")) and any(k in qn for k in ("不用于存放", "不能用于存放", "不是用于存放", "不用来存放", "不是用来存放", "不能存放下一条指令", "不存放下一条指令", "不保存下一条指令")) and any(k in qn for k in ("下一条指令", "地址")):
+        return "错"
     # 操作系统：LRU 淘汰最近最久未使用的页面，“不会淘汰/不替换”为错
     if "lru" in qn and any(k in qn for k in ("不会淘汰", "不会替换", "不淘汰", "不替换", "不选择淘汰")) and any(k in qn for k in ("最近最久未使用", "最近最少使用", "最近最久", "最近最少")):
         return "错"

@@ -40,6 +40,7 @@ AI_KEYWORDS = (
     "模拟退火", "群智能", "STRIPS", "位置编码", "多头注意力", "BERT", "GPT",
     "预训练", "微调", "语义分割", "实例分割", "IoU", "mAP", "NMS", "边界框", "池化",
     "ROC", "AUC", "PID", "全称量词", "存在量词", "Bel", "Pl", "基本概率分配",
+    "Bagging", "Boosting", "ReLU", "Sigmoid", "Tanh", "Dropout", "Adam", "交叉熵", "BatchNorm",
 )
 
 # 弱关键词：题干里出现“智能/机器”又带这些词时也纳入
@@ -344,6 +345,26 @@ _SINGLE_RULES = (
     (("pid",), ("控制", "组成", "含义", "包括"), (("比例", "积分", "微分"), ("p", "i", "d"))),
     (("开环控制",), ("特点", "含义", "是指"), (("没有反馈",), ("无反馈",), ("不反馈",))),
     (("闭环控制", "反馈控制"), ("特点", "含义", "是指"), (("反馈",), ("偏差",))),
+    # 机器学习 / 深度学习
+    (("监督学习",), ("数据", "标签", "特点", "需要", "使用", "采用"), (("有标签",), ("已标注",))),
+    (("无监督学习",), ("数据", "标签", "特点", "使用", "采用", "需要"), (("无标签",), ("未标注",), ("聚类",))),
+    (("强化学习",), ("交互", "奖励", "学习", "特点"), (("环境", "奖励"), ("智能体", "环境"), ("试错",))),
+    (("k-means", "k均值"), ("属于", "类型", "算法"), (("聚类",), ("无监督",))),
+    (("bagging",), ("降低", "减少", "作用"), (("方差",),)),
+    (("boosting",), ("降低", "减少", "作用"), (("偏差",),)),
+    (("偏差",), ("高", "大"), (("欠拟合",), ("训练不足",))),
+    (("方差",), ("高", "大"), (("过拟合",), ("训练误差小",))),
+    (("l1",), ("正则",), (("稀疏",),)),
+    (("l2",), ("正则",), (("权重衰减",), ("平滑",), ("平方",))),
+    (("relu",), ("定义", "输出", "表达式", "小于0"), (("max0x",), ("0",), ("小于0", "0"), ("负", "0"))),
+    (("sigmoid",), ("范围", "输出", "值域"), (("01",), ("0到1",), ("0", "1"))),
+    (("交叉熵",), ("用于", "适用于", "损失"), (("分类",),)),
+    (("mse", "均方误差"), ("用于", "适用于", "损失"), (("回归",),)),
+    (("adam",), ("属于", "是", "算法"), (("优化器",), ("自适应",))),
+    (("dropout",), ("作用", "目的", "防止"), (("过拟合",),)),
+    (("cnn", "卷积神经网络"), ("权值共享", "局部连接"), (("减少参数",), ("提取局部特征",), ("降低参数",))),
+    (("池化层",), ("作用", "作用是什么", "特点"), (("降采样",), ("降维",), ("减少参数",), ("平移不变",))),
+    (("lstm",), ("门", "包括", "组成"), (("遗忘门", "输入门", "输出门"), ("遗忘门",), ("输入门",))),
 )
 
 # (题干命中任一词, 题干任含一个上下文词, 类别成员关键词组, 最少命中数)
@@ -366,6 +387,12 @@ _MULTI_RULES = (
     (("机器人",), ("控制", "包括", "方式"), (("pid",), ("比例",), ("积分",), ("微分",), ("反馈",), ("闭环",), ("开环",)), 2),
     (("谓词逻辑",), ("组成", "包括", "要素", "表示"), (("个体",), ("谓词",), ("量词",), ("函数",), ("联结词",)), 2),
     (("strips", "规划"), ("组成", "包括", "要素", "三要素"), (("前提",), ("动作",), ("效果",), ("状态",), ("目标",)), 2),
+    (("监督学习", "有监督"), ("算法", "包括", "有", "属于"), (("线性回归",), ("逻辑回归",), ("决策树",), ("支持向量机",), ("朴素贝叶斯",)), 2),
+    (("无监督学习",), ("算法", "包括", "有", "属于"), (("k-means",), ("k均值",), ("pca",), ("聚类",), ("主成分分析",)), 2),
+    (("激活函数",), ("包括", "有", "常用"), (("relu",), ("sigmoid",), ("tanh",), ("softmax",)), 2),
+    (("优化器",), ("包括", "有", "常用"), (("sgd",), ("adam",), ("rmsprop",), ("动量",)), 2),
+    (("lstm",), ("门", "包括", "组成"), (("遗忘门",), ("输入门",), ("输出门",)), 2),
+    (("cnn", "卷积神经网络"), ("特点", "包括"), (("局部连接",), ("权值共享",), ("池化",), ("卷积",)), 2),
 )
 
 
@@ -560,6 +587,56 @@ def _local_judge(qn):
     if "闭环控制" in qn or "反馈控制" in qn:
         if any(k in qn for k in ("反馈", "偏差")) and "不是" not in qn:
             return "对"
+    # 机器学习 / 深度学习
+    if "监督学习" in qn and "标签" in qn:
+        if any(k in qn for k in ("不需要标签", "无需标签", "不用标签")):
+            return "错"
+        return "对"
+    if "聚类" in qn and "监督学习" in qn:
+        if "不属于监督学习" in qn or "不是监督学习" in qn:
+            return "对"
+        return "错"
+    if ("k-means" in qn or "k均值" in qn) and any(k in qn for k in ("指定", "k值", "簇数", "k个簇")):
+        return "对"
+    if "交叉验证" in qn and any(k in qn for k in ("评估", "选择", "泛化")):
+        return "对"
+    if "bagging" in qn and "方差" in qn and any(k in qn for k in ("降低", "减少", "减小")):
+        return "对"
+    if "boosting" in qn and "偏差" in qn and any(k in qn for k in ("降低", "减少", "减小")):
+        return "对"
+    if "l1" in qn and "正则" in qn and "稀疏" in qn:
+        if any(k in qn for k in ("不稀疏", "不会产生稀疏", "不产生稀疏")):
+            return "错"
+        return "对"
+    if "relu" in qn and "梯度消失" in qn:
+        if any(k in qn for k in ("不能", "不会", "无法")):
+            return "错"
+        return "对"
+    if "sigmoid" in qn and "梯度消失" in qn:
+        if any(k in qn for k in ("不会", "不能", "不")):
+            return "错"
+        return "对"
+    if "dropout" in qn and any(k in qn for k in ("测试", "推理")):
+        if any(k in qn for k in ("随机丢弃", "丢弃", "仍然随机")):
+            return "错"
+        if any(k in qn for k in ("不丢弃", "关闭", "不随机", "缩放")):
+            return "对"
+    if "池化" in qn and "可训练参数" in qn:
+        if any(k in qn for k in ("没有", "无", "不含")):
+            return "对"
+        return "错"
+    if ("cnn" in qn or "卷积神经网络" in qn) and any(k in qn for k in ("局部连接", "权值共享")):
+        if any(k in qn for k in ("没有", "不具备", "不采用")):
+            return "错"
+        return "对"
+    if "lstm" in qn and "梯度消失" in qn:
+        if any(k in qn for k in ("不能", "无法", "不会")):
+            return "错"
+        return "对"
+    if "adam" in qn and "优化器" in qn:
+        return "对"
+    if "交叉熵" in qn and "回归" in qn and "分类" not in qn:
+        return "错"
     return None
 
 
@@ -625,6 +702,27 @@ def _local_blank(stem, qn):
         return "非极大值抑制"
     if "pid" in qn and any(k in qn for k in ("p", "比例", "组成", "含义")):
         return "比例"
+    # 机器学习 / 深度学习
+    if "监督学习" in qn and any(k in qn for k in ("标签", "标注", "数据")):
+        return "有标签"
+    if ("k-means" in qn or "k均值" in qn) and "学习" in qn:
+        return "无监督"
+    if "l1" in qn and "正则" in qn and any(k in qn for k in ("解", "产生", "得到")):
+        return "稀疏"
+    if "bagging" in qn and any(k in qn for k in ("降低", "减少", "方差")):
+        return "方差"
+    if "boosting" in qn and any(k in qn for k in ("降低", "减少", "偏差")):
+        return "偏差"
+    if "relu" in qn and any(k in qn for k in ("小于0", "输出", "负")):
+        return "0"
+    if "dropout" in qn and any(k in qn for k in ("防止", "作用", "缓解")):
+        return "过拟合"
+    if "lstm" in qn and any(k in qn for k in ("门", "遗忘门", "输入门")):
+        return "输出门"
+    if "卷积" in qn and any(k in qn for k in ("权值共享", "减少", "参数")):
+        return "参数"
+    if "adam" in qn and any(k in qn for k in ("优化器", "算法", "是")):
+        return "优化器"
     return None
 
 

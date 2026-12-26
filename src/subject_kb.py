@@ -1089,6 +1089,14 @@ def _multi(qn, options):
 
 
 def _judge(qn):
+    # 概率论：不相关不能推出独立（二维正态除外），否定式表述为对
+    if "不相关" in qn and "独立" in qn and "二维正态" not in qn:
+        _iu = qn.find("不相关")
+        _ii = qn.find("独立")
+        if _iu < _ii:
+            if any(k in qn for k in ("不一定", "未必", "不必然", "并不必然", "不意味着", "不等于", "并不能", "不能说明", "不能推出", "不代表", "并不代表")):
+                return "对"
+            return "错"
     # 近现代史常见混淆：五四运动是新民主主义革命（不是旧民主主义革命）的开端；否定句同理
     if "五四运动" in qn and any(k in qn for k in ("开端", "开始", "标志")):
         _neg = any(k in qn for k in ("不是", "并非", "没有", "未", "不属于"))

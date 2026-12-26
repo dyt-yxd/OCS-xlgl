@@ -304,7 +304,34 @@ def _match_options(options, groups):
         for grp in groups:
             if isinstance(grp, str):
                 grp = (grp,)
-            if all(_norm(k) in on for k in grp):
+            keys = [_norm(k) for k in grp]
+            if len(keys) == 1:
+                k = keys[0]
+                raw_o = str(o or "").strip()
+                if raw_o[:1] in ("-", "−", "–", "—") and not k.startswith("-"):
+                    continue
+                if on == k:
+                    hits.append(chr(65 + i))
+                    break
+                if any(neg + k in on for neg in ("不", "非", "无")):
+                    continue
+                if re.fullmatch(r"\d+(?:\.\d+)?", k):
+                    if not re.search(r"(?<!\d)" + re.escape(k) + r"(?![\d.])", on):
+                        continue
+                if k.isascii() and k.isalpha():
+                    ok = False
+                    idx = on.find(k)
+                    while idx != -1:
+                        end = idx + len(k)
+                        prev = on[idx - 1] if idx > 0 else ""
+                        if ((not prev or not (prev.isascii() and (prev.isalnum() or prev in "-+")))
+                                and (end >= len(on) or not (on[end].isascii() and on[end].isalnum()))):
+                            ok = True
+                            break
+                        idx = on.find(k, idx + 1)
+                    if not ok:
+                        continue
+            if all(k in on for k in keys):
                 hits.append(chr(65 + i))
                 break
     return hits
@@ -375,7 +402,9 @@ _SINGLE_RULES = (
     (("方差",), ("高", "大"), (("过拟合",), ("训练误差小",))),
     (("l1",), ("正则",), (("稀疏",),)),
     (("l2",), ("正则",), (("权重衰减",), ("平滑",), ("平方",))),
-    (("relu",), ("定义", "输出", "表达式", "小于0"), (("max0x",), ("0",), ("小于0", "0"), ("负", "0"))),
+    (("relu",), ("大于0", "大于零", ">0", "正数", "为正"), (("x",),)),
+    (("relu",), ("小于0", "小于零", "<0", "负数", "为负"), (("0",),)),
+    (("relu",), ("定义", "表达式", "公式"), (("max0x",), ("max", "0", "x"))),
     (("sigmoid",), ("范围", "输出", "值域"), (("01",), ("0到1",), ("0", "1"))),
     (("交叉熵",), ("用于", "适用于", "损失"), (("分类",),)),
     (("mse", "均方误差"), ("用于", "适用于", "损失"), (("回归",),)),
@@ -418,7 +447,7 @@ _MULTI_RULES = (
 def _local_single(qn, options):
     if not options:
         return None
-    if any(k in qn for k in ("不属于", "不是", "错误", "不正确")):
+    if any(k in qn for k in ("不属于", "不是", "错误", "不正确", "不包括", "不包含", "不能")):
         return None
     for all_kw, any_kw, groups in _SINGLE_RULES:
         if (not all_kw or _has_any(qn, all_kw)) and (not any_kw or _has_any(qn, any_kw)):
@@ -431,7 +460,7 @@ def _local_single(qn, options):
 def _local_multi(qn, options):
     if not options:
         return None
-    if any(k in qn for k in ("不属于", "不是", "错误", "不正确")):
+    if any(k in qn for k in ("不属于", "不是", "错误", "不正确", "不包括", "不包含", "不能")):
         return None
     for all_kw, any_kw, groups, min_hits in _MULTI_RULES:
         if (not all_kw or _has_any(qn, all_kw)) and _has_any(qn, any_kw):
@@ -601,14 +630,25 @@ def _local_judge(qn):
             return "对"
     # 机器学习 / 深度学习
     if "无监督学习" in qn and "标签" in qn:
-        if any(k in qn for k in ("不需要标签", "无需标签", "不用标签", "无标签")):
+        if any(k in qn for k in ("不需要标签", "无需标签", "不用标签", "不使用标签", "无标签", "没有标签", "不含标签")):
             return "对"
-        if any(k in qn for k in ("需要标签", "有标签数据", "使用有标签")):
+        if any(k in qn for k in ("需要标签", "有标签", "使用有标签", "使用标签", "含有标签", "包含标签")):
             return "错"
     if _kw_in(qn, "监督学习") and "标签" in qn:
-        if any(k in qn for k in ("不需要标签", "无需标签", "不用标签")):
+        if any(k in qn for k in ("不需要标签", "无需标签", "不用标签", "不使用标签", "没有标签", "无标签", "不含标签")):
             return "错"
         return "对"
+    if ("k-means" in qn or "k均值" in qn) and "标签" in qn:
+        if any(k in qn for k in ("不需要标签", "无需标签", "不用标签", "无标签", "无需人工标注", "不需要人工标注")):
+            return "对"
+        if any(k in qn for k in ("需要标签", "有标签", "使用标签")):
+            return "错"
+    if ("k-means" in qn or "k均值" in qn) and "无监督" in qn:
+        if any(k in qn for k in ("不是无监督", "不属于无监督", "并非无监督")):
+            return "错"
+        return "对"
+    if ("k-means" in qn or "k均值" in qn) and _kw_in(qn, "监督学习"):
+        return "错"
     if "聚类" in qn and (_kw_in(qn, "监督学习") or "无监督学习" in qn):
         if any(k in qn for k in ("不属于监督学习", "不是监督学习", "不属于有监督", "不是有监督")):
             return "对"
@@ -644,7 +684,9 @@ def _local_judge(qn):
     if "relu" in qn and "梯度消失" in qn:
         if any(k in qn for k in ("不能缓解", "无法缓解", "不能解决", "无法解决", "不能避免", "无法避免")):
             return "错"
-        if any(k in qn for k in ("不会产生", "不会出现", "不会导致", "不产生", "缓解", "避免")):
+        if any(k in qn for k in ("导致梯度", "产生梯度", "引发梯度", "加剧梯度")):
+            return "错"
+        if any(k in qn for k in ("不会产生", "不会出现", "不会导致", "不产生", "缓解", "避免", "解决")):
             return "对"
         return None
     if "sigmoid" in qn and "梯度消失" in qn:
@@ -667,9 +709,11 @@ def _local_judge(qn):
             return "错"
         return "对"
     if "lstm" in qn and "梯度消失" in qn:
-        if any(k in qn for k in ("不能", "无法", "不会")):
+        if any(k in qn for k in ("不能", "无法", "不会缓解", "导致梯度", "产生梯度", "加剧梯度", "不会导致梯度", "不会产生梯度")):
             return "错"
-        return "对"
+        if any(k in qn for k in ("缓解", "解决", "避免", "抑制", "克服", "不会出现")):
+            return "对"
+        return None
     if "adam" in qn and "优化器" in qn:
         if any(k in qn for k in ("不是", "不属于", "并非")):
             return "错"
@@ -680,6 +724,16 @@ def _local_judge(qn):
 
 
 def _local_blank(stem, qn):
+    raw = str(stem or "")
+    if "lstm" in qn and "门" in qn:
+        gates = ("遗忘门", "输入门", "输出门")
+        missing = [g for g in gates if g not in qn]
+        if len(missing) == 1:
+            return missing[0]
+    if "无监督学习" in qn and re.search(r"(不需要|无需|不用|不使用)\s*[_＿]{2,}", raw):
+        return "标签"
+    if _kw_in(qn, "监督学习") and re.search(r"(需要|使用|采用)\s*[_＿]{2,}\s*[。.]?\s*$", raw):
+        return "标签"
     if "深度优先搜索" in qn and any(k in qn for k in ("采用", "使用", "实现")) and any(k in qn for k in ("数据结构", "实现")):
         return "栈"
     if "广度优先搜索" in qn and any(k in qn for k in ("采用", "使用", "实现")) and any(k in qn for k in ("数据结构", "实现")):
@@ -739,7 +793,17 @@ def _local_blank(stem, qn):
         return "平均精度均值"
     if "nms" in qn and any(k in qn for k in ("全称", "含义", "作用", "称为")):
         return "非极大值抑制"
-    if "pid" in qn and any(k in qn for k in ("p", "比例", "组成", "含义")):
+    if "pid" in qn:
+        if any(k in qn for k in ("i表示", "i代表", "i指", "i是", "i为")):
+            return "积分"
+        if any(k in qn for k in ("d表示", "d代表", "d指", "d是", "d为")):
+            return "微分"
+        if any(k in qn for k in ("p表示", "p代表", "p指", "p是", "p为")):
+            return "比例"
+        parts = ("比例", "积分", "微分")
+        missing = [p for p in parts if p not in qn]
+        if len(missing) == 1:
+            return missing[0]
         return "比例"
     # 机器学习 / 深度学习
     if "无监督学习" in qn and any(k in qn for k in ("标签", "标注", "数据")):
@@ -754,11 +818,16 @@ def _local_blank(stem, qn):
         return "方差"
     if "boosting" in qn and any(k in qn for k in ("降低", "减少", "偏差")):
         return "偏差"
-    if "relu" in qn and any(k in qn for k in ("小于0", "输出", "负")):
-        return "0"
+    if "relu" in qn:
+        if any(k in qn for k in ("大于0", "大于零", ">0", "正数", "为正")):
+            return "x"
+        if any(k in qn for k in ("小于0", "小于零", "<0", "负数", "为负")):
+            return "0"
+        if any(k in qn for k in ("定义", "表达式", "公式")):
+            return "max(0,x)"
     if "dropout" in qn and any(k in qn for k in ("防止", "作用", "缓解")):
         return "过拟合"
-    if "lstm" in qn and any(k in qn for k in ("门", "遗忘门", "输入门")):
+    if "lstm" in qn and any(k in qn for k in ("门", "遗忘门", "输入门", "输出门")):
         return "输出门"
     if "卷积" in qn and any(k in qn for k in ("权值共享", "减少", "参数")):
         return "参数"

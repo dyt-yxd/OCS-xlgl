@@ -707,14 +707,14 @@ def _local_judge(qn):
     if "roc" in qn:
         if "横轴" in qn or "横坐标" in qn or "x轴" in qn:
             if any(k in qn for k in ("假正率", "fpr", "假阳性率")):
-                return "错" if any(k in qn for k in ("不是", "错误", "不表示", "不代表", "并非")) else "对"
+                return "错" if any(k in qn for k in ("不是", "错误", "不表示", "不代表", "并非", "不以", "不用", "未以", "并非以")) else "对"
             if any(k in qn for k in ("真正率", "tpr", "真阳性率")):
-                return "对" if any(k in qn for k in ("不是", "不表示", "不代表", "并非")) else "错"
+                return "对" if any(k in qn for k in ("不是", "不表示", "不代表", "并非", "不以", "不用", "未以", "并非以")) else "错"
         if "纵轴" in qn or "纵坐标" in qn or "y轴" in qn:
             if any(k in qn for k in ("真正率", "tpr", "真阳性率")):
-                return "错" if any(k in qn for k in ("不是", "错误", "不表示", "不代表", "并非")) else "对"
+                return "错" if any(k in qn for k in ("不是", "错误", "不表示", "不代表", "并非", "不以", "不用", "未以", "并非以")) else "对"
             if any(k in qn for k in ("假正率", "fpr", "假阳性率")):
-                return "对" if any(k in qn for k in ("不是", "不表示", "不代表", "并非")) else "错"
+                return "对" if any(k in qn for k in ("不是", "不表示", "不代表", "并非", "不以", "不用", "未以", "并非以")) else "错"
         if any(k in qn for k in ("左上角", "越靠近左上")):
             if any(k in qn for k in ("越差", "越不好", "越弱", "性能差", "性能不好", "远离", "右下", "左下", "越远", "不是", "并非", "不代表", "不表示")):
                 return "错"

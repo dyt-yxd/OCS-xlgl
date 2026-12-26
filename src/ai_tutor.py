@@ -630,7 +630,7 @@ def _local_judge(qn):
                 return "错"
             if any(k in qn for k in ("不会导致", "不会引起", "避免", "防止", "缓解", "解决", "减少", "抑制", "不易")):
                 return "对"
-            if any(k in qn for k in ("导致", "引起", "造成", "产生", "加重", "会出现", "存在")):
+            if any(k in qn for k in ("导致", "引起", "造成", "产生", "加重", "加剧", "会出现", "存在")):
                 return "错"
         if any(k in qn for k in ("不能", "不会", "无法", "不可以", "不需要", "无需", "不用")):
             return "错"

@@ -432,7 +432,7 @@ _MULTI_RULES = (
     (("roc", "auc"), ("指标", "包括", "评价", "含义"), (("真正率",), ("假正率",), ("auc",), ("roc曲线",), ("tpr",), ("fpr",), ("灵敏度",), ("特异度",)), 2),
     (("目标检测",), ("评价指标", "指标", "包括", "mAP"), (("精确率",), ("召回率",), ("iou",), ("map",), ("平均精度",)), 2),
     (("多头注意力",), ("优点", "作用", "包括", "特点"), (("子空间",), ("并行",), ("不同表示",), ("拼接",)), 2),
-    (("机器人",), ("控制", "包括", "方式"), (("pid",), ("比例",), ("积分",), ("微分",), ("反馈",), ("闭环",), ("开环",)), 2),
+    (("机器人",), ("pid",), (("pid",), ("比例",), ("积分",), ("微分",), ("反馈",), ("闭环",), ("开环",)), 2),
     (("谓词逻辑",), ("组成", "包括", "要素", "表示"), (("个体",), ("谓词",), ("量词",), ("函数",), ("联结词",)), 2),
     (("strips", "规划"), ("组成", "包括", "要素", "三要素"), (("前提",), ("动作",), ("效果",), ("状态",), ("目标",)), 2),
     (("监督学习", "有监督"), ("算法", "包括", "有", "属于"), (("线性回归",), ("逻辑回归",), ("决策树",), ("支持向量机",), ("朴素贝叶斯",), ("knn",), ("k近邻",), ("随机森林",), ("神经网络",), ("梯度提升",), ("adaboost",)), 2),
@@ -440,7 +440,7 @@ _MULTI_RULES = (
     (("激活函数",), ("包括", "有", "常用"), (("relu",), ("sigmoid",), ("tanh",), ("softmax",), ("gelu",), ("elu",), ("swish",), ("leakyrelu",)), 2),
     (("优化器",), ("包括", "有", "常用"), (("sgd",), ("adam",), ("adamw",), ("rmsprop",), ("adagrad",), ("动量",), ("momentum",), ("nesterov",)), 2),
     (("lstm",), ("门", "包括", "组成"), (("遗忘门",), ("输入门",), ("输出门",)), 2),
-    (("cnn", "卷积神经网络"), ("特点", "包括"), (("局部连接",), ("权值共享",), ("池化",), ("卷积",), ("平移不变",)), 2),
+    (("cnn", "卷积神经网络"), ("特点",), (("局部连接",), ("权值共享",), ("池化",), ("卷积",), ("平移不变",)), 2),
 )
 
 
@@ -450,6 +450,8 @@ def _local_single(qn, options):
     if any(k in qn for k in ("不属于", "不是", "错误", "不正确", "不包括", "不包含", "不能", "不一定", "未必", "无需", "不用", "不需要", "无法", "并非", "不会", "不为")):
         return None
     if "不可" in qn.replace("不可变", ""):
+        return None
+    if "偏差" in qn and "方差" in qn and any(k in qn for k in ("都大", "都很大", "都较大", "都高", "都较高", "均大", "均较大", "均高", "同时大", "同时高")):
         return None
     # ReLU 导数题不能套用“x>0 输出 x”的规则
     if "relu" in qn and any(k in qn for k in ("导数", "斜率", "梯度")):
@@ -498,6 +500,12 @@ def _local_multi(qn, options):
         return None
     if "不可" in qn.replace("不可变", ""):
         return None
+    # 专家系统“核心组成”只取知识库与推理机，避免把人机接口/数据库一并选入
+    if "专家系统" in qn and "核心" in qn:
+        hits = _match_options(options, [("知识库",), ("推理机",)])
+        if hits:
+            return "".join(hits)
+        return None
     # 分类与回归指标必须分开，不能把 MSE/MAE 混进分类指标
     if any(k in qn for k in ("评估指标", "性能指标", "评价指标")):
         cls_kw = ("准确率", "精确率", "召回率", "f1", "auc", "roc", "混淆矩阵", "灵敏度", "特异度", "查准率", "查全率", "对数损失", "logloss", "kappa")
@@ -527,9 +535,9 @@ def _local_judge(qn):
             if any(k in qn for k in ("不能", "不会", "无法", "不一定", "未必")):
                 return "错"
             return "对"
-    if "深度优先" in qn and any(k in qn for k in ("不一定", "未必", "不能", "无法")) and any(k in qn for k in ("最优", "完备")) and "总能" not in qn:
+    if "深度优先" in qn and any(k in qn for k in ("不一定", "未必", "不能", "无法", "不总能", "不能总", "不总是")) and any(k in qn for k in ("最优", "完备")) and "总能" not in qn.replace("不总能", ""):
         return "对"
-    if "深度优先" in qn and any(k in qn for k in ("一定", "总能", "总是")) and any(k in qn for k in ("最优", "完备")) and not any(k in qn for k in ("不一定", "未必", "不能", "无法")):
+    if "深度优先" in qn and any(k in qn for k in ("一定", "总能", "总是")) and any(k in qn for k in ("最优", "完备")) and not any(k in qn for k in ("不一定", "未必", "不能", "无法", "不总能", "不能总", "不总是")):
         return "错"
     if "广度优先" in qn and any(k in qn for k in ("不逐层", "不按层", "不是逐层", "不是按层")):
         return "错"
@@ -723,8 +731,11 @@ def _local_judge(qn):
     if "map" in qn and any(k in qn for k in ("平均精度", "均值")):
         if not any(k in qn for k in ("不是", "不表示", "不能", "并非", "不等于", "不意味着")):
             return "对"
-    if "nms" in qn and any(k in qn for k in ("重复", "冗余", "抑制")) and not any(k in qn for k in ("不是", "不去除", "不抑制", "不能", "无法", "不会", "不需要")):
-        return "对"
+    if "nms" in qn and any(k in qn for k in ("重复", "冗余", "抑制")):
+        if any(k in qn for k in ("不用于", "不用", "不可", "不能用于")):
+            return "错"
+        if not any(k in qn for k in ("不是", "不去除", "不抑制", "不能", "无法", "不会", "不需要")):
+            return "对"
     if "pid" in qn:
         if any(k in qn for k in ("p表示积分", "p代表积分", "p是积分", "i表示比例", "i代表比例", "d表示比例", "d代表比例")):
             return "错"
@@ -798,11 +809,11 @@ def _local_judge(qn):
         if any(k in qn for k in ("降低", "减少", "减小")):
             return "对"
     if "l2" in qn and "正则" in qn and "稀疏" in qn:
-        if any(k in qn for k in ("不会产生稀疏", "不产生稀疏", "不能产生稀疏", "不会导致稀疏", "不稀疏")):
+        if any(k in qn for k in ("不会产生稀疏", "不产生稀疏", "不能产生稀疏", "不会导致稀疏", "不稀疏", "不具有稀疏", "没有稀疏", "无稀疏", "不具备稀疏")):
             return "对"
         return "错"
     if "l1" in qn and "正则" in qn and "稀疏" in qn:
-        if any(k in qn for k in ("不稀疏", "不会产生稀疏", "不产生稀疏", "不能产生稀疏", "不会导致稀疏", "不能使")):
+        if any(k in qn for k in ("不稀疏", "不会产生稀疏", "不产生稀疏", "不能产生稀疏", "不会导致稀疏", "不能使", "不具有稀疏", "没有稀疏", "无稀疏", "不具备稀疏")):
             return "错"
         if any(k in qn for k in ("不会", "不能", "无法")):
             return "错"
@@ -845,8 +856,10 @@ def _local_judge(qn):
             return "对"
         return None
     if "adam" in qn:
-        if any(k in qn for k in ("不是", "不属于", "并非", "不能自适应", "不能调整", "不会自适应", "不能自动调整", "不是自适应")):
+        if any(k in qn for k in ("不是优化器", "不属于优化器", "并非优化器", "不是一种优化器", "不是自适应", "不属于自适应", "并非自适应", "不是一种自适应", "不能自适应", "不会自适应", "不能调整", "不能自动调整", "不能自动调整学习率")):
             return "错"
+        if any(k in qn for k in ("不是随机梯度下降", "并非随机梯度下降", "不是只能用于分类", "不是只能做分类", "不只用于分类", "不只能用于分类", "不仅用于分类")):
+            return "对"
         if any(k in qn for k in ("手动", "人工调整", "人为调整")) and any(k in qn for k in ("学习率", "调整", "调节")):
             return "对" if any(k in qn for k in ("不需要", "无需", "不用", "不必")) else "错"
         if "优化器" in qn and any(k in qn for k in ("是一种", "是一个", "属于", "是优化器")) and not any(k in qn for k in ("β", "参数", "学习率", "动量", "回归", "分类", "只能")):

@@ -1242,7 +1242,7 @@ def _judge(qn):
         _ji = qn.find("独立")
         if _ci < _ji and not any(k in qn for k in ("不一定", "未必", "并非", "不是", "不意味着", "不代表", "不能推出", "不能说明", "不必然")):
             return "错"
-    if ("协方差" in qn or "相关系数" in qn) and any(k in qn for k in ("一定独立", "则一定独立", "则独立", "必独立", "推出独立")) and not any(k in qn for k in ("不一定", "未必", "并非", "不是")):
+    if ("协方差" in qn or "相关系数" in qn) and any(k in qn for k in ("一定独立", "则一定独立", "则独立", "必独立", "推出独立")) and not any(k in qn for k in ("不一定", "未必", "并非", "不是")) and "二维正态" not in qn:
         return "错"
     # 毛概：活的灵魂包括实事求是、群众路线、独立自主，“不包括”为错
     if "活的灵魂" in qn and any(k in qn for k in ("不包括", "不包含", "不含", "没有")) and any(k in qn for k in ("实事求是", "群众路线", "独立自主")):

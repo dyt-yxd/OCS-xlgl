@@ -1133,6 +1133,15 @@ def _judge(qn):
     # 计算机组成原理：CPU 不只包含运算器
     if "cpu" in qn and any(k in qn for k in ("只包含运算器", "仅包含运算器", "只由运算器组成", "仅由运算器组成", "只包括运算器", "仅包括运算器")):
         return "错"
+    # Python：字典的键必须可哈希，“键不可哈希”为错、“键可/能哈希”为对
+    if any(k in qn for k in ("字典键", "字典的键", "字典中的键", "dict的键", "dict键")):
+        if any(k in qn for k in ("不可哈希", "不能哈希", "不可hash", "不能hash")):
+            return "错"
+        if any(k in qn for k in ("可哈希", "能哈希", "可以哈希", "必须可哈希", "hashable")) and not any(k in qn for k in ("不是", "并非")):
+            return "对"
+    # 数据库：3NF 消除非主属性对码的传递依赖，不是“消除所有函数依赖”
+    if any(k in qn for k in ("3nf", "第三范式")) and any(k in qn for k in ("所有函数依赖", "全部函数依赖", "一切函数依赖", "消除所有依赖", "消除全部依赖")) and not any(k in qn for k in ("不是", "并非", "不要求", "不需要")):
+        return "错"
     # 实对称矩阵：全部可正交对角化，“不都可以/不一定可”为错
     if "实对称矩阵" in qn and any(k in qn for k in ("不都可以对角化", "不都可以正交对角化", "不都可对角化", "不一定可对角化", "不一定能对角化", "不能对角化", "并非都可以对角化", "不是都可以对角化")):
         return "错"

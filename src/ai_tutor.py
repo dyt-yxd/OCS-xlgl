@@ -35,10 +35,11 @@ AI_KEYWORDS = (
     "路径规划", "路径搜索", "A*算法", "启发式搜索", "机器人", "机械臂",
     "服务机器人", "工业机器人", "移动机器人", "扫地机器人",
     "深度优先", "广度优先", "一致代价", "启发函数", "状态空间", "博弈树",
-    "极小极大", "Alpha-Beta", "剪枝", "不确定性推理", "贝叶斯公式", "贝叶斯网络",
+    "极小极大", "极大极小", "Alpha-Beta", "剪枝", "不确定性推理", "贝叶斯公式", "贝叶斯网络",
     "证据理论", "模糊推理", "模糊集合", "隶属度", "遗传算法", "蚁群", "粒子群",
     "模拟退火", "群智能", "STRIPS", "位置编码", "多头注意力", "BERT", "GPT",
     "预训练", "微调", "语义分割", "实例分割", "IoU", "mAP", "NMS", "边界框", "池化",
+    "ROC", "AUC", "PID", "全称量词", "存在量词", "Bel", "Pl", "基本概率分配",
 )
 
 # 弱关键词：题干里出现“智能/机器”又带这些词时也纳入
@@ -316,6 +317,33 @@ _SINGLE_RULES = (
     (("l2",), ("正则",), (("权重衰减",), ("平滑",), ("平方和",), ("平方",))),
     (("过拟合",), ("表现", "特点", "现象", "是指"), (("训练误差小", "测试误差大"), ("训练集", "测试集", "差"), ("方差", "大"))),
     (("欠拟合",), ("表现", "特点", "现象", "是指"), (("训练误差大",), ("偏差", "大"))),
+    # K1 极小极大完整题
+    (("极大极小", "极小极大", "minimax"), ("max", "极大节点", "极大层"), (("最大值",), ("极大值",), ("最大",))),
+    (("极大极小", "极小极大", "minimax"), ("min", "极小节点", "极小层"), (("最小值",), ("极小值",), ("最小",))),
+    # K2 谓词推理
+    (("全称量词",), ("符号", "表示", "含义"), (("∀",), ("任意",), ("所有",))),
+    (("存在量词",), ("符号", "表示", "含义"), (("∃",), ("存在",), ("至少一个",))),
+    (("假言推理", "肯定前件"), ("结论", "推理", "得到"), (("q",), ("后件",))),
+    # K3 证据理论
+    (("证据理论",), ("信任函数", "bel"), (("所有", "子集", "之和"), ("包含于a",), ("b⊆a",))),
+    (("证据理论",), ("似然函数",), (("交集", "非空"), ("不相交", "补集"), ("pl", "之和"))),
+    (("证据理论",), ("mass", "基本概率分配", "基本可信度"), (("空集", "0"), ("之和", "1"), ("所有子集",))),
+    # K4 STRIPS 规划
+    (("strips",), ("动作", "操作", "组成", "包括"), (("前提", "效果"), ("前提条件",), ("效果",))),
+    (("状态空间", "规划"), ("搜索", "方法", "包括"), (("状态", "动作"), ("状态空间",), ("目标", "路径"))),
+    # K5 ROC / AUC
+    (("roc",), ("横轴", "横坐标", "x轴"), (("假正率",), ("fpr",), ("假阳性率",))),
+    (("roc",), ("纵轴", "纵坐标", "y轴"), (("真正率",), ("tpr",), ("真阳性率",))),
+    (("auc",), ("含义", "定义", "表示", "指", "是什么"), (("roc", "面积"), ("roc曲线下面积",), ("曲线下面积",))),
+    # K6 多头注意力
+    (("多头注意力",), ("维度", "每个头", "单头"), (("dmodel/h",), ("d_model/h",), ("d/h",), ("除以", "头数"))),
+    (("多头注意力",), ("作用", "意义", "优点", "好处", "本质"), (("子空间",), ("不同表示",), ("并行",))),
+    # K7 检测指标与机器人控制
+    (("map", "平均精度均值"), ("定义", "含义", "全称", "指标"), (("平均精度", "均值"), ("averageprecision",), ("mean", "average"))),
+    (("nms", "非极大值抑制"), ("作用", "目的", "用于", "含义"), (("重复", "检测框"), ("抑制", "冗余"), ("保留", "最高"))),
+    (("pid",), ("控制", "组成", "含义", "包括"), (("比例", "积分", "微分"), ("p", "i", "d"))),
+    (("开环控制",), ("特点", "含义", "是指"), (("没有反馈",), ("无反馈",), ("不反馈",))),
+    (("闭环控制", "反馈控制"), ("特点", "含义", "是指"), (("反馈",), ("偏差",))),
 )
 
 # (题干命中任一词, 题干任含一个上下文词, 类别成员关键词组, 最少命中数)
@@ -331,6 +359,13 @@ _MULTI_RULES = (
     (("transformer",), ("组成", "包括", "组件", "结构"), (("编码器",), ("解码器",), ("自注意力",), ("多头注意力",), ("位置编码",), ("前馈",), ("残差",), ("层归一化",)), 2),
     (("过拟合",), ("解决", "防止", "缓解", "方法", "措施"), (("正则化",), ("dropout",), ("早停",), ("数据增强",), ("交叉验证",), ("集成学习",), ("降低模型复杂度",), ("减少参数",)), 2),
     (("目标检测",), ("算法", "方法", "包括"), (("yolo",), ("faster r-cnn",), ("faster rcnn",), ("ssd",), ("retinanet",), ("detr",), ("r-cnn",), ("rcnn",)), 2),
+    (("证据理论",), ("概念", "组成", "包括", "指标"), (("mass",), ("信任函数",), ("似然函数",), ("dempster",), ("合成规则",)), 2),
+    (("roc", "auc"), ("指标", "包括", "评价", "含义"), (("真正率",), ("假正率",), ("auc",), ("roc曲线",)), 2),
+    (("目标检测",), ("评价指标", "指标", "包括", "mAP"), (("精确率",), ("召回率",), ("iou",), ("map",), ("平均精度",)), 2),
+    (("多头注意力",), ("优点", "作用", "包括", "特点"), (("子空间",), ("并行",), ("不同表示",), ("拼接",)), 2),
+    (("机器人",), ("控制", "包括", "方式"), (("pid",), ("比例",), ("积分",), ("微分",), ("反馈",), ("闭环",), ("开环",)), 2),
+    (("谓词逻辑",), ("组成", "包括", "要素", "表示"), (("个体",), ("谓词",), ("量词",), ("函数",), ("联结词",)), 2),
+    (("strips", "规划"), ("组成", "包括", "要素", "三要素"), (("前提",), ("动作",), ("效果",), ("状态",), ("目标",)), 2),
 )
 
 
@@ -445,6 +480,86 @@ def _local_judge(qn):
         return "错"
     if "iou" in qn and "交集" in qn and "并集" in qn:
         return "对"
+    # K1 极小极大完整题
+    if any(k in qn for k in ("极大极小", "极小极大", "minimax")):
+        if "max" in qn and any(k in qn for k in ("取最小", "选最小", "最小值")):
+            return "错"
+        if "min" in qn and any(k in qn for k in ("取最大", "选最大", "最大值")):
+            return "错"
+        if any(k in qn for k in ("对手", "双方")) and any(k in qn for k in ("理性", "最坏", "最优")):
+            return "对"
+        if "max" in qn and any(k in qn for k in ("最大", "极大")):
+            return "对"
+        if "min" in qn and any(k in qn for k in ("最小", "极小")):
+            return "对"
+    # K2 谓词推理
+    if "谓词逻辑" in qn and any(k in qn for k in ("量词", "个体", "谓词")) and "不是" not in qn:
+        return "对"
+    if "全称量词" in qn and ("∀" in qn or "所有" in qn or "任意" in qn) and "存在" not in qn:
+        return "对"
+    if "存在量词" in qn and ("∃" in qn or "至少一个" in qn or "存在" in qn):
+        return "对"
+    # K3 证据理论
+    if "证据理论" in qn or "mass" in qn:
+        if "空集" in qn and "0" in qn and "不为0" not in qn and "不是0" not in qn:
+            return "对"
+        if ("bel" in qn or "信任函数" in qn) and ("pl" in qn or "似然函数" in qn):
+            if any(k in qn for k in ("小于等于", "不大于", "≤", "<=")):
+                return "对"
+            if any(k in qn for k in ("大于", "大于等于", "≥", ">=")):
+                return "错"
+    # K4 STRIPS / 状态空间规划
+    if "strips" in qn and any(k in qn for k in ("前提", "效果")) and "不包括" not in qn:
+        return "对"
+    if "状态空间" in qn and "规划" in qn and any(k in qn for k in ("搜索", "动作", "状态")):
+        return "对"
+    # K5 ROC / AUC
+    if "roc" in qn:
+        if "横轴" in qn or "横坐标" in qn or "x轴" in qn:
+            if any(k in qn for k in ("假正率", "fpr", "假阳性率")) and not any(k in qn for k in ("不是", "错误")):
+                return "对"
+            if any(k in qn for k in ("真正率", "tpr", "真阳性率")):
+                return "错"
+        if "纵轴" in qn or "纵坐标" in qn or "y轴" in qn:
+            if any(k in qn for k in ("真正率", "tpr", "真阳性率")) and not any(k in qn for k in ("不是", "错误")):
+                return "对"
+            if any(k in qn for k in ("假正率", "fpr", "假阳性率")):
+                return "错"
+        if any(k in qn for k in ("左上角", "越靠近左上")):
+            return "对"
+    if "auc" in qn:
+        if any(k in qn for k in ("05", "0.5", "0．5")) and any(k in qn for k in ("完美", "最好", "性能最好")):
+            return "错"
+        if any(k in qn for k in ("越大", "越接近1", "越接近 1")) and any(k in qn for k in ("越好", "性能", "区分")):
+            return "对"
+        if "roc" in qn and "面积" in qn and any(k in qn for k in ("下", "曲线")):
+            return "对"
+    # K6 多头注意力
+    if "多头注意力" in qn:
+        if any(k in qn for k in ("一次", "没有区别", "等价于单头", "不需要投影")):
+            return "错"
+        if any(k in qn for k in ("子空间", "并行", "不同表示")):
+            return "对"
+    # K7 检测指标与机器人控制
+    if "目标检测" in qn and any(k in qn for k in ("评价指标", "评估指标", "指标")) and any(k in qn for k in ("map", "iou", "精确率", "召回率", "平均精度")) and not any(k in qn for k in ("不是", "不包括")):
+        return "对"
+    if "map" in qn and any(k in qn for k in ("平均精度", "均值")) and "不是" not in qn:
+        return "对"
+    if "nms" in qn and any(k in qn for k in ("重复", "冗余", "抑制")) and "不是" not in qn:
+        return "对"
+    if "pid" in qn:
+        if ("p" in qn and "积分" in qn and "比例" not in qn) or "p表示积分" in qn or "p代表积分" in qn:
+            return "错"
+        if all(k in qn for k in ("比例", "积分", "微分")):
+            return "对"
+    if "开环控制" in qn:
+        if any(k in qn for k in ("没有反馈", "无反馈", "不反馈")) and "不是" not in qn:
+            return "对"
+        if "有反馈" in qn and "没有反馈" not in qn:
+            return "错"
+    if "闭环控制" in qn or "反馈控制" in qn:
+        if any(k in qn for k in ("反馈", "偏差")) and "不是" not in qn:
+            return "对"
     return None
 
 
@@ -467,6 +582,49 @@ def _local_blank(stem, qn):
         return "顺序"
     if "最大池化" in qn and "最大池化" in str(stem or "") and any(k in qn for k in ("取", "输出")):
         return "最大值"
+    # K1 极小极大
+    if any(k in qn for k in ("极大极小", "极小极大", "minimax")):
+        if "max" in qn and any(k in qn for k in ("取", "选择", "值")):
+            return "最大值"
+        if "min" in qn and any(k in qn for k in ("取", "选择", "值")):
+            return "最小值"
+    # K2 谓词逻辑
+    if "全称量词" in qn and any(k in qn for k in ("符号", "表示", "记作")):
+        return "∀"
+    if "存在量词" in qn and any(k in qn for k in ("符号", "表示", "记作")):
+        return "∃"
+    # K3 证据理论
+    if "证据理论" in qn or "mass" in qn:
+        if "信任函数" in qn or "bel" in qn:
+            return "Bel"
+        if "似然函数" in qn or "pl" in qn:
+            return "Pl"
+        if "mass" in qn and any(k in qn for k in ("基本", "称为", "函数")):
+            return "基本概率分配"
+    # K4 STRIPS
+    if "strips" in qn and any(k in qn for k in ("前提", "效果", "三要素", "组成")):
+        return "前提条件和效果"
+    # K5 ROC / AUC
+    if "roc" in qn:
+        if any(k in qn for k in ("横轴", "横坐标", "x轴")):
+            return "假正率"
+        if any(k in qn for k in ("纵轴", "纵坐标", "y轴")):
+            return "真正率"
+    if "auc" in qn and any(k in qn for k in ("面积", "含义", "定义", "等于")):
+        return "ROC曲线下面积"
+    # K6 多头注意力
+    if "多头注意力" in qn:
+        if any(k in qn for k in ("维度", "每个头", "单头")):
+            return "d_model/h"
+        if any(k in qn for k in ("投影", "子空间", "本质")):
+            return "子空间"
+    # K7 检测指标与机器人控制
+    if "map" in qn and any(k in qn for k in ("全称", "含义", "称为", "指标")):
+        return "平均精度均值"
+    if "nms" in qn and any(k in qn for k in ("全称", "含义", "作用", "称为")):
+        return "非极大值抑制"
+    if "pid" in qn and any(k in qn for k in ("p", "比例", "组成", "含义")):
+        return "比例"
     return None
 
 

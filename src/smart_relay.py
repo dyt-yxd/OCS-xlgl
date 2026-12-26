@@ -122,6 +122,10 @@ try:
     import ai_tutor              # 《人工智能导论》新题专用兜底（可选）
 except Exception:
     ai_tutor = None
+try:
+    import subject_kb            # 其他 14 科概念/公式本地规则（可选）
+except Exception:
+    subject_kb = None
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 
@@ -3645,6 +3649,19 @@ def decide(content, qtype, img_meta=None):
             audit_hit(content, _ai_ans, "AI课程")
             return _ai_ans, "AI课程·DeepSeek"
         print("[AI课程] DeepSeek 未返回可用答案，回退原模型链路")
+    # 其他 14 科：只认“题干命中 + 选项字面匹配”的确定性概念/公式，不命中不抢答
+    if subject_kb is not None:
+        _kb_kind = ("judge" if is_judge else ("multi" if is_multi else
+                    ("single" if has_choice else "blank")))
+        try:
+            _kb_ans = subject_kb.local_answer(_stem0, options, _kb_kind)
+        except Exception as _e:
+            print("[课程资料] 本地规则异常:", _e)
+            _kb_ans = None
+        if _kb_ans:
+            print(f"[课程资料] 本地规则命中，答案 {_kb_ans}")
+            audit_hit(content, _kb_ans, "课程资料")
+            return _kb_ans, "课程资料·本地规则"
     if is_multi:
         # 多选（含算术/奇偶多选）始终走逐选项推理，避免被数学判定抢占成单选 CoT
         prompt = build_multi_cot(content)

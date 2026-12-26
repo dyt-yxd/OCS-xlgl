@@ -858,6 +858,11 @@ def local_answer(stem, options, kind):
         kind = "single"
     qn = _norm(stem)
     if kind == "judge":
+        _dn = re.search(r"(?:并非|并不是|不是)(?:不是|不|没有|无|不能|不会|无法|不可以)", qn)
+        if _dn:
+            _dres = _judge(qn[:_dn.start()] + qn[_dn.end():])
+            if _dres in ("对", "错"):
+                return _dres
         _res = _judge(qn)
         if _res in ("对", "错"):
             _m = re.search(r"(?:该说法|这种说法|这一说法|上述说法|以上说法|此说法|这个说法|该表述|这种表述|上述表述|该判断|这一判断|该观点|这种观点|该结论|此结论)(是错误的|不正确|不对|有误|错误|是正确的|正确|对的)$", qn)

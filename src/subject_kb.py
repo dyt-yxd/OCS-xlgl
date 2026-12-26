@@ -1138,6 +1138,19 @@ def _judge(qn):
     # 软件工程：黑盒测试同样需要设计测试用例，“不需要用例”为错
     if "黑盒测试" in qn and "不需要" in qn and "用例" in qn:
         return "错"
+    # 机器学习：Bagging/Boosting 并不降低计算复杂度，说“降低计算复杂度/计算量/训练时间”为错
+    if any(k in qn for k in ("bagging", "boosting")) and any(k in qn for k in ("计算复杂度", "计算量", "计算开销", "时间复杂度", "训练时间")) and any(k in qn for k in ("降低", "减少", "减小")):
+        return "错"
+    # Adam 优化器仍需要设置学习率，“不需要设置学习率”为错
+    if "adam" in qn and any(k in qn for k in ("不需要设置学习率", "无需设置学习率", "不用设置学习率", "不需要指定学习率", "无需指定学习率", "不需要调整学习率")):
+        return "错"
+    # 排序空间复杂度：归并 O(n)；快排平均 O(log n)、最坏 O(n)，不是 O(n log n) 或 O(n^2)
+    if "排序" in qn and "空间" in qn and any(k in qn for k in ("n^2", "n²")):
+        return "错"
+    if "归并排序" in qn and "空间" in qn and any(k in qn for k in ("n log n", "nlogn")):
+        return "错"
+    if "归并排序" in qn and any(k in qn for k in ("空间复杂度是on", "空间复杂度为on", "空间复杂度on", "空间是on")):
+        return "对"
     # 操作系统：进程调度主题不套用“进程不是调度基本单位”宽规则
     if "进程调度" in qn:
         if any(k in qn for k in ("进程调度的基本单位是进程", "进程调度是资源分配的基本单位")):

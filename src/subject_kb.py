@@ -1133,6 +1133,15 @@ def _judge(qn):
     # 计算机组成原理：CPU 不只包含运算器
     if "cpu" in qn and any(k in qn for k in ("只包含运算器", "仅包含运算器", "只由运算器组成", "仅由运算器组成", "只包括运算器", "仅包括运算器")):
         return "错"
+    # 线性代数：实对称矩阵特征值全为实数，“不全是实数”为错
+    if "实对称矩阵" in qn and "特征值" in qn and any(k in qn for k in ("不全是实数", "不都是实数", "并非全是实数", "并非都是实数", "不是全为实数", "不是都为实数")):
+        return "错"
+    # TCP 拥塞控制：慢启动指数增长，拥塞避免线性增长
+    if "tcp" in qn and "拥塞窗口" in qn:
+        if any(k in qn for k in ("慢启动", "慢开始")) and any(k in qn for k in ("线性增长", "线性增加", "线性上升", "匀速增长")) and not any(k in qn for k in ("不", "并非", "过渡到")):
+            return "错"
+        if "拥塞避免" in qn and any(k in qn for k in ("指数增长", "指数增加", "指数上升", "成倍增长", "翻倍增长")) and not any(k in qn for k in ("不", "并非", "转为", "切换到")):
+            return "错"
     # Python：字典的键必须可哈希，“键不可哈希”为错、“键可/能哈希”为对
     if any(k in qn for k in ("字典键", "字典的键", "字典中的键", "dict的键", "dict键")):
         if any(k in qn for k in ("不可哈希", "不能哈希", "不可hash", "不能hash")):
@@ -1221,6 +1230,16 @@ def _judge(qn):
             return "错"
         if "越高" in qn and "越好" in qn:
             return "对"
+        if any(k in qn for k in ("提高", "升高", "增大", "上升", "提升")):
+            if any(k in qn for k in ("平均访存时间变长", "平均访存时间越长", "平均访存时间增加", "平均访存时间变慢", "访存时间变长")):
+                return "错"
+            if any(k in qn for k in ("平均访存时间变短", "平均访存时间越短", "平均访存时间减少", "平均访存时间变快", "访存时间变短")):
+                return "对"
+        if any(k in qn for k in ("降低", "下降", "减小", "减少")):
+            if any(k in qn for k in ("平均访存时间变长", "平均访存时间越长", "平均访存时间增加", "平均访存时间变慢", "访存时间变长")):
+                return "对"
+            if any(k in qn for k in ("平均访存时间变短", "平均访存时间越短", "平均访存时间减少", "平均访存时间变快", "访存时间变短")):
+                return "错"
     # 双重否定：无监督学习本身不需要标签，“并非不需要标签”为错；监督学习相反
     if any(k in qn for k in ("无监督学习", "非监督学习")) and any(k in qn for k in ("并非不需要标签", "不是不需要标签", "并非无需标签", "不是无需标签", "并非无标签", "不是无标签")):
         return "错"

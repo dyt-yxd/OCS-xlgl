@@ -857,6 +857,16 @@ def local_answer(stem, options, kind):
     if kind not in ("judge", "multi", "single", "blank"):
         kind = "single"
     qn = _norm(stem)
+    if kind == "judge" and "range" in stem:
+        _rm = re.search(r"range\s*[\(（]\s*(\d+)\s*(?:[,，]\s*(\d+)\s*)?(?:[,，]\s*(\d+)\s*)?[\)）]", stem)
+        if _rm and (_rm.group(2) is None or _rm.group(3) is None):
+            _start = 0 if _rm.group(2) is None else int(_rm.group(1))
+            _end = int(_rm.group(1)) if _rm.group(2) is None else int(_rm.group(2))
+            _has5 = _start <= 5 < _end
+            if any(k in stem for k in ("不包含 5", "不包含5", "不取到5", "不含5", "不包括5")):
+                return "对" if not _has5 else "错"
+            if any(k in stem for k in ("包含 5", "包含5", "取到5", "含5")):
+                return "对" if _has5 else "错"
     if kind == "judge":
         _dn = re.search(r"(?:并非|并不是|不是)(?:不是|不|没有|无|不能|不会|无法|不可以)", qn)
         if _dn:
@@ -1173,7 +1183,28 @@ def _judge(qn):
         return "对"
     # 数据库：事务必须同时满足 ACID，“只具有原子性”为错
     if "事务" in qn and any(k in qn for k in ("只具有", "仅具有", "只有", "仅有", "只满足", "仅满足", "只保证", "仅保证")) and not any(k in qn for k in ("不只具有", "不只", "不仅")):
+        if all(k in qn for k in ("原子性", "一致性", "隔离性", "持久性")):
+            return "对"
         return "错"
+    # Python：缩进是语法必需，不是可有可无或仅为美观
+    if "python" in qn and "缩进" in qn:
+        if any(k in qn for k in ("可有可无", "无所谓", "仅仅是为了美观", "仅仅为了美观", "仅为了美观", "只是美观", "仅是美观", "仅为美观", "不是语法", "不影响程序")):
+            return "错"
+        if any(k in qn for k in ("只为了美观", "只是为了美观", "仅为美观需要", "只为了好看", "只是为了好看")):
+            return "对" if qn.count("不") else "错"
+    # range() 参数求值：range(a,b) 含 b 不含，range(n) 为 0..n-1
+    if "range" in qn:
+        m = re.search(r"range\s*[\(（]\s*(\d+)\s*(?:[,，]\s*(\d+)\s*)?(?:[,，]\s*(\d+)\s*)?[\)）]", qn)
+        if m and (m.group(2) is None or m.group(3) is None):
+            start = int(m.group(1))
+            end = int(m.group(2)) if m.group(2) is not None else start
+            if m.group(2) is None:
+                start = 0
+            contains = start <= 5 < end
+            if any(k in qn for k in ("不包含5", "不取到5", "不含5", "不包括5", "不包含 5")):
+                return "对" if not contains else "错"
+            if any(k in qn for k in ("包含5", "取到5", "含5", "包含 5")):
+                return "对" if contains else "错"
     # 大学物理：串联分压（电压不等）、并联分流（电流不等）
     if "串联" in qn and "电压" in qn and any(k in qn for k in ("相等", "相同", "一样")) and not any(k in qn for k in ("不相等", "不相同", "不一样", "不一定")):
         return "错"

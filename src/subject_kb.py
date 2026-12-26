@@ -1099,6 +1099,21 @@ def _multi(qn, options):
 
 
 def _judge(qn):
+    # 热量传递方向：自发只能高温→低温；借助外界做功才可由低温→高温
+    if "热量" in qn and "高温" in qn and "低温" in qn:
+        _hi = qn.find("高温")
+        _lo = qn.find("低温")
+        _spont = any(k in qn for k in ("自发", "自动"))
+        _neg = any(k in qn for k in ("不能", "不可能", "不会", "不可", "无法", "不可以"))
+        if _spont and _neg:
+            return "对" if _lo < _hi else "错"
+        if _neg:
+            return "错"
+        if _spont:
+            return "错" if _lo < _hi else "对"
+        if any(k in qn for k in ("可以", "能够", "能", "会")):
+            return "对" if _hi < _lo else "错"
+        return None
     # 交叉熵分类/回归方向的双重否定
     if "交叉熵" in qn and "分类" in qn and any(k in qn for k in ("并非不能用于分类", "不是不能用于分类", "并非不能用于", "并非不用于分类", "不是不用于分类")):
         return "对"

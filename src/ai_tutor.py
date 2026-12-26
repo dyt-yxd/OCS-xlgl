@@ -179,6 +179,25 @@ def _norm(s):
     return re.sub(r"[\s，。、；：:,.!?！？（）()\[\]【】“”\"'‘’]", "", str(s or "")).lower()
 
 
+def _kw_in(qn, k):
+    """关键词命中，避免“无监督学习”误命中“监督学习”、“不属于”误命中“属于”。"""
+    k = str(k or "")
+    if not k:
+        return False
+    start = 0
+    while True:
+        idx = qn.find(k, start)
+        if idx < 0:
+            return False
+        if idx == 0 or qn[idx - 1] not in "无或不未" or k[0] in "无或不未":
+            return True
+        start = idx + 1
+
+
+def _has_any(qn, keys):
+    return any(_kw_in(qn, k) for k in keys)
+
+
 def _fix_blank_part(qn, p):
     """单个空的教材规范词归一。只在题干上下文命中时改，避免误伤。"""
     t = str(p or "").strip()
@@ -402,7 +421,7 @@ def _local_single(qn, options):
     if any(k in qn for k in ("不属于", "不是", "错误", "不正确")):
         return None
     for all_kw, any_kw, groups in _SINGLE_RULES:
-        if (not all_kw or any(k in qn for k in all_kw)) and (not any_kw or any(k in qn for k in any_kw)):
+        if (not all_kw or _has_any(qn, all_kw)) and (not any_kw or _has_any(qn, any_kw)):
             hits = _match_options(options, groups)
             if len(hits) == 1:
                 return hits[0]
@@ -415,7 +434,7 @@ def _local_multi(qn, options):
     if any(k in qn for k in ("不属于", "不是", "错误", "不正确")):
         return None
     for all_kw, any_kw, groups, min_hits in _MULTI_RULES:
-        if (not all_kw or any(k in qn for k in all_kw)) and any(k in qn for k in any_kw):
+        if (not all_kw or _has_any(qn, all_kw)) and _has_any(qn, any_kw):
             hits = _match_options(options, groups)
             if len(hits) >= min_hits:
                 return "".join(hits)
@@ -482,14 +501,7 @@ def _local_judge(qn):
             return "对"
         if "方差" in qn and "大" in qn and "训练" not in qn:
             return "对"
-    if "l1" in qn and "正则" in qn and "稀疏" in qn:
-        return "错" if "不" in qn and "不产生" in qn else "对"
-    if "l2" in qn and "正则" in qn and "稀疏" in qn:
-        return "对" if "不产生稀疏" in qn or "不能产生稀疏" in qn else "错"
-    if "bagging" in qn and "方差" in qn and any(k in qn for k in ("降低", "减少", "减小")):
-        return "对"
-    if "boosting" in qn and "偏差" in qn and any(k in qn for k in ("降低", "减少", "减小")):
-        return "对"
+    # bagging/boosting/l1 的否定判断统一放在下方分支处理，避免提前返回误判
     # K6 Transformer / 注意力
     if "transformer" in qn and ("rnn" in qn or "循环神经网络" in qn):
         if any(k in qn for k in ("必须", "只能", "依赖")):
@@ -588,39 +600,64 @@ def _local_judge(qn):
         if any(k in qn for k in ("反馈", "偏差")) and "不是" not in qn:
             return "对"
     # 机器学习 / 深度学习
-    if "监督学习" in qn and "标签" in qn:
+    if "无监督学习" in qn and "标签" in qn:
+        if any(k in qn for k in ("不需要标签", "无需标签", "不用标签", "无标签")):
+            return "对"
+        if any(k in qn for k in ("需要标签", "有标签数据", "使用有标签")):
+            return "错"
+    if _kw_in(qn, "监督学习") and "标签" in qn:
         if any(k in qn for k in ("不需要标签", "无需标签", "不用标签")):
             return "错"
         return "对"
-    if "聚类" in qn and "监督学习" in qn:
-        if "不属于监督学习" in qn or "不是监督学习" in qn:
+    if "聚类" in qn and (_kw_in(qn, "监督学习") or "无监督学习" in qn):
+        if any(k in qn for k in ("不属于监督学习", "不是监督学习", "不属于有监督", "不是有监督")):
+            return "对"
+        if "无监督学习" in qn and not any(k in qn for k in ("不是无监督", "不属于无监督", "非无监督", "不是无监督学习")):
             return "对"
         return "错"
     if ("k-means" in qn or "k均值" in qn) and any(k in qn for k in ("指定", "k值", "簇数", "k个簇")):
+        if any(k in qn for k in ("不需要", "无需", "不用", "不必")):
+            return "错"
         return "对"
     if "交叉验证" in qn and any(k in qn for k in ("评估", "选择", "泛化")):
+        if any(k in qn for k in ("不能", "无法", "不用于", "不可以")):
+            return "错"
         return "对"
     if "bagging" in qn and "方差" in qn and any(k in qn for k in ("降低", "减少", "减小")):
+        if any(k in qn for k in ("不能", "无法", "不会", "增大", "增加")):
+            return "错"
         return "对"
     if "boosting" in qn and "偏差" in qn and any(k in qn for k in ("降低", "减少", "减小")):
+        if any(k in qn for k in ("不能", "无法", "不会", "增大", "增加")):
+            return "错"
         return "对"
+    if "l2" in qn and "正则" in qn and "稀疏" in qn:
+        if any(k in qn for k in ("不会产生稀疏", "不产生稀疏", "不能产生稀疏", "不会导致稀疏", "不稀疏")):
+            return "对"
+        return "错"
     if "l1" in qn and "正则" in qn and "稀疏" in qn:
-        if any(k in qn for k in ("不稀疏", "不会产生稀疏", "不产生稀疏")):
+        if any(k in qn for k in ("不稀疏", "不会产生稀疏", "不产生稀疏", "不能产生稀疏", "不会导致稀疏", "不能使")):
+            return "错"
+        if any(k in qn for k in ("不会", "不能", "无法")):
             return "错"
         return "对"
     if "relu" in qn and "梯度消失" in qn:
-        if any(k in qn for k in ("不能", "不会", "无法")):
+        if any(k in qn for k in ("不能缓解", "无法缓解", "不能解决", "无法解决", "不能避免", "无法避免")):
             return "错"
-        return "对"
+        if any(k in qn for k in ("不会产生", "不会出现", "不会导致", "不产生", "缓解", "避免")):
+            return "对"
+        return None
     if "sigmoid" in qn and "梯度消失" in qn:
+        if any(k in qn for k in ("缓解", "避免")):
+            return "错"
         if any(k in qn for k in ("不会", "不能", "不")):
             return "错"
         return "对"
     if "dropout" in qn and any(k in qn for k in ("测试", "推理")):
-        if any(k in qn for k in ("随机丢弃", "丢弃", "仍然随机")):
-            return "错"
-        if any(k in qn for k in ("不丢弃", "关闭", "不随机", "缩放")):
+        if any(k in qn for k in ("不丢弃", "不随机", "关闭", "缩放", "不进行", "不用")):
             return "对"
+        if any(k in qn for k in ("随机丢弃", "丢弃", "仍然随机", "也随机", "继续随机")):
+            return "错"
     if "池化" in qn and "可训练参数" in qn:
         if any(k in qn for k in ("没有", "无", "不含")):
             return "对"
@@ -634,6 +671,8 @@ def _local_judge(qn):
             return "错"
         return "对"
     if "adam" in qn and "优化器" in qn:
+        if any(k in qn for k in ("不是", "不属于", "并非")):
+            return "错"
         return "对"
     if "交叉熵" in qn and "回归" in qn and "分类" not in qn:
         return "错"
@@ -703,7 +742,9 @@ def _local_blank(stem, qn):
     if "pid" in qn and any(k in qn for k in ("p", "比例", "组成", "含义")):
         return "比例"
     # 机器学习 / 深度学习
-    if "监督学习" in qn and any(k in qn for k in ("标签", "标注", "数据")):
+    if "无监督学习" in qn and any(k in qn for k in ("标签", "标注", "数据")):
+        return "无标签"
+    if _kw_in(qn, "监督学习") and any(k in qn for k in ("标签", "标注", "数据")):
         return "有标签"
     if ("k-means" in qn or "k均值" in qn) and "学习" in qn:
         return "无监督"

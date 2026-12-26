@@ -390,7 +390,7 @@ _SINGLE_RULES = (
     ("中国近现代史纲要", ("新中国",), ("成立", "年份"), (("1949",),)),
     ("中国近现代史纲要", ("社会主义制度",), ("确立", "建立", "年份"), (("1956",),)),
     ("中国近现代史纲要", ("改革开放",), ("开始", "开启", "标志"), (("1978",), ("十一届三中全会",))),
-    ("中国近现代史纲要", ("抗日战争",), ("胜利", "年份", "结束"), (("1945",),)),
+    ("中国近现代史纲要", ("抗日战争",), ("胜利", "结束"), (("1945",),)),
     # 算法设计与分析
     ("算法设计与分析", ("算法",), ("特性", "特征", "必须具备"), (("有穷性",), ("确定性",), ("可行性",))),
     ("算法设计与分析", ("动态规划",), ("关键", "核心", "状态", "方程", "适合", "求解", "适用", "条件", "特征"), (("状态转移方程",), ("最优子结构", "重叠子问题"))),
@@ -1271,7 +1271,10 @@ def _blank(stem, qn):
             return "HAVING" if "having" in qn else "WHERE"
         if any(k in qn for k in ("排序", "orderby", "order")):
             return "ORDER BY"
-        if "查询" in qn:
+        if "查询" in qn and (
+            re.search(r"查询[^。；;]{0,14}(?:使用|采用|语句(?:是|为)|命令(?:是|为))\s*[_＿]+", raw)
+            or re.search(r"查询(?:所有|全部|数据|记录|信息)?\s*[_＿]+", raw)
+        ):
             return "SELECT"
     if "热力学第一定律" in qn and not any(k in qn for k in ("错误", "不正确", "不属于", "不是")):
         if re.search(r"[δΔ]u\s*=\s*[_＿]+", raw, re.I) or (any(k in qn for k in ("表达式", "公式", "关系式")) and "表示" not in qn):
@@ -1365,8 +1368,11 @@ def _blank(stem, qn):
         return "域名"
     if "dns" in qn and re.search(r"(?:解析为|解析成|转换为|转换成|映射为)\s*[_＿]+", raw, re.I):
         return "IP地址"
-    if "rip" in qn and re.search(r"(?:最大)?跳数.{0,4}(?:是|为|等于)?\s*[_＿]+", raw, re.I):
-        return "15"
+    if "rip" in qn:
+        if any(k in qn for k in ("不可达", "无穷大")) and re.search(r"(?:达到|等于|为|是)\s*[_＿]+", raw, re.I):
+            return "16"
+        if "跳数" in qn and any(k in qn for k in ("最大", "最多", "允许", "上限")) and not any(k in qn for k in ("增加", "经过", "直接相连")) and re.search(r"[_＿]+", raw, re.I):
+            return "15"
     if "ospf" in qn and re.search(r"ospf\s*(?:采用|使用|基于)\s*[_＿]+\s*(?:路由)?算法", raw, re.I):
         return "Dijkstra"
     if "ospf" in qn and (re.search(r"ospf\s*(?:采用|使用|基于|是)\s*(?:的)?\s*(?:是|为)?\s*[_＿]+", raw, re.I) or re.search(r"ospf\s*(?:是一种|是一个|属于)\s*[_＿]+", raw, re.I)):
@@ -1386,11 +1392,16 @@ def _blank(stem, qn):
     if "c语言" in qn and "参数" in qn and re.search(r"(?:传递方式.{0,4})?(?:默认)?(?:采用|使用|是|为)\s*[_＿]+\s*传递", raw):
         return "值"
     if "malloc" in qn:
-        if re.search(r"malloc.{0,12}(?:位于|来自|在|从)\s*[_＿]+", raw, re.I):
+        if any(k in qn for k in ("内存", "空间", "区域", "堆区", "栈区")) and re.search(r"malloc.{0,12}(?:位于|来自|在|从|分配在|分配于)\s*[_＿]+", raw, re.I):
             return "堆"
-        if re.search(r"(?:释放|free).{0,6}[_＿]+|[_＿]+\s*(?:函数)?释放", raw, re.I):
+        if re.search(r"[_＿]+\s*(?:函数)?(?:用于|来)?释放", raw, re.I):
             return "free"
-    if "n个顶点" in qn and "树" in qn and re.search(r"n个顶点.{0,8}(?:的)?树.{0,8}(?:有|边数|边).{0,6}[_＿]+", raw):
+        if re.search(r"(?:释放|配套).{0,12}(?:函数|使用|用|调用)[^_＿]{0,6}[_＿]+", raw, re.I):
+            return "free"
+    if "n个顶点" in qn and "树" in qn and (
+        re.search(r"n个顶点.{0,8}树[^。；;]{0,6}(?:边数|边的条数|边)[^。；;]{0,4}[_＿]+", raw)
+        or re.search(r"n个顶点.{0,8}树[^。；;]{0,6}[_＿]+[^。；;]{0,3}条?边", raw)
+    ):
         return "n-1"
     if "欧拉" in qn and "平面图" in qn and re.search(r"v\s*[-−]\s*e\s*\+\s*f\s*[=＝]\s*[_＿]+", raw, re.I):
         return "2"

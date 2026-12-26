@@ -868,6 +868,8 @@ def _local_judge(qn):
             return "错"
         return "对"
     if "dropout" in qn and any(k in qn for k in ("测试", "推理")):
+        if any(k in qn for k in ("并非随机", "不是随机", "并非丢弃", "不是丢弃", "并非进行", "不是进行")):
+            return "对"
         if any(k in qn for k in ("不丢弃", "不随机", "关闭", "缩放", "不进行", "不用")):
             return "对"
         if any(k in qn for k in ("随机丢弃", "丢弃", "仍然随机", "也随机", "继续随机")):
@@ -893,6 +895,8 @@ def _local_judge(qn):
             return "对"
         return None
     if "adam" in qn:
+        if any(k in qn for k in ("并非不能自适应", "不是不能自适应", "并非不能自动调整", "不是不能自动调整", "并非不能调整", "不是不能调整", "并非不能自动", "不是不能自动")):
+            return "对"
         if any(k in qn for k in ("不是优化器", "不属于优化器", "并非优化器", "不是一种优化器", "不是自适应", "不属于自适应", "并非自适应", "不是一种自适应", "不能自适应", "不会自适应", "不能调整", "不能自动调整", "不能自动调整学习率")):
             return "错"
         if any(k in qn for k in ("不是随机梯度下降", "并非随机梯度下降", "不是只能用于分类", "不是只能做分类", "不只用于分类", "不只能用于分类", "不仅用于分类")):
@@ -902,10 +906,14 @@ def _local_judge(qn):
         if "优化器" in qn and any(k in qn for k in ("是一种", "是一个", "属于", "是优化器")) and not any(k in qn for k in ("β", "参数", "学习率", "动量", "回归", "分类", "只能")):
             return "对"
     if "交叉熵" in qn and "回归" in qn and "分类" not in qn:
+        if any(k in qn for k in ("并非不能用于回归", "不是不能用于回归", "并非不能用于", "并非不用于回归", "不是不用于回归")):
+            return "错"
         if any(k in qn for k in ("不用于", "不是", "并非", "不能", "不适用")):
             return "对"
         return "错"
     if "交叉熵" in qn and "分类" in qn and "回归" not in qn:
+        if any(k in qn for k in ("并非不能用于分类", "不是不能用于分类", "并非不能用于", "并非不用于分类", "不是不用于分类")):
+            return "对"
         if any(k in qn for k in ("不用于", "不是", "并非", "不能", "不适用")):
             return "错"
         return "对"

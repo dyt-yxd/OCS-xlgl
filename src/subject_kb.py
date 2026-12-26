@@ -1099,6 +1099,14 @@ def _multi(qn, options):
 
 
 def _judge(qn):
+    # 交叉熵分类/回归方向的双重否定
+    if "交叉熵" in qn and "分类" in qn and any(k in qn for k in ("并非不能用于分类", "不是不能用于分类", "并非不能用于", "并非不用于分类", "不是不用于分类")):
+        return "对"
+    if "交叉熵" in qn and "回归" in qn and any(k in qn for k in ("并非不能用于回归", "不是不能用于回归", "并非不能用于", "并非不用于回归", "不是不用于回归")):
+        return "错"
+    # Dijkstra 不能处理负权边，“并非不能处理负权边”为错
+    if "dijkstra" in qn and "负权" in qn and any(k in qn for k in ("并非不能处理", "不是不能处理", "并非不能", "不是不能", "并非不适用", "不是不适用")):
+        return "错"
     # Cache 命中率与平均访存时间的正/负相关关系
     if "cache" in qn and "命中率" in qn:
         if "越低" in qn and "越长" in qn:

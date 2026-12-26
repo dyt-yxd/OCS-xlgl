@@ -41,6 +41,7 @@ AI_KEYWORDS = (
     "预训练", "微调", "语义分割", "实例分割", "IoU", "mAP", "NMS", "边界框", "池化",
     "ROC", "AUC", "PID", "全称量词", "存在量词", "Bel", "Pl", "基本概率分配",
     "Bagging", "Boosting", "ReLU", "Sigmoid", "Tanh", "Dropout", "Adam", "交叉熵", "BatchNorm",
+    "开环控制", "闭环控制", "反馈控制",
 )
 
 # 弱关键词：题干里出现“智能/机器”又带这些词时也纳入

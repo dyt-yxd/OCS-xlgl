@@ -1237,6 +1237,11 @@ def _judge(qn):
     if "实对称矩阵" in qn and any(k in qn for k in ("不正交", "不正交", "并非正交", "不是正交")):
         return "错"
     # 概率论：协方差为 0 不一定独立（二维正态除外），“一定独立/则独立”为错
+    if ("协方差" in qn or "相关系数" in qn) and "独立" in qn and "二维正态" not in qn:
+        _ci = min([i for i in (qn.find("协方差"), qn.find("相关系数")) if i >= 0])
+        _ji = qn.find("独立")
+        if _ci < _ji and not any(k in qn for k in ("不一定", "未必", "并非", "不是", "不意味着", "不代表", "不能推出", "不能说明", "不必然")):
+            return "错"
     if ("协方差" in qn or "相关系数" in qn) and any(k in qn for k in ("一定独立", "则一定独立", "则独立", "必独立", "推出独立")) and not any(k in qn for k in ("不一定", "未必", "并非", "不是")):
         return "错"
     # 毛概：活的灵魂包括实事求是、群众路线、独立自主，“不包括”为错

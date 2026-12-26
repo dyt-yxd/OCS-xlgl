@@ -539,9 +539,9 @@ def _local_judge(qn):
             if any(k in qn for k in ("不能", "不会", "无法", "不一定", "未必", "并非一定", "不是一定", "并不一定")):
                 return "错"
             return "对"
-    if "深度优先" in qn and any(k in qn for k in ("不一定", "未必", "不能", "无法", "不总能", "不能总", "不总是")) and any(k in qn for k in ("最优", "完备")) and "总能" not in qn.replace("不总能", ""):
+    if "深度优先" in qn and any(k in qn for k in ("不一定", "未必", "不能", "无法", "不总能", "不能总", "不总是", "并非一定", "不是一定", "并不一定", "并非总能", "不是总能")) and any(k in qn for k in ("最优", "完备")):
         return "对"
-    if "深度优先" in qn and any(k in qn for k in ("一定", "总能", "总是")) and any(k in qn for k in ("最优", "完备")) and not any(k in qn for k in ("不一定", "未必", "不能", "无法", "不总能", "不能总", "不总是")):
+    if "深度优先" in qn and any(k in qn for k in ("一定", "总能", "总是")) and any(k in qn for k in ("最优", "完备")) and not any(k in qn for k in ("不一定", "未必", "不能", "无法", "不总能", "不能总", "不总是", "并非", "不是", "并不")):
         return "错"
     if "广度优先" in qn and any(k in qn for k in ("不逐层", "不按层", "不是逐层", "不是按层")):
         return "错"
@@ -716,15 +716,17 @@ def _local_judge(qn):
             if any(k in qn for k in ("假正率", "fpr", "假阳性率")):
                 return "对" if any(k in qn for k in ("不是", "不表示", "不代表", "并非")) else "错"
         if any(k in qn for k in ("左上角", "越靠近左上")):
-            if any(k in qn for k in ("越差", "越不好", "越弱", "性能差", "性能不好", "远离", "右下", "左下", "越远", "不是")):
+            if any(k in qn for k in ("越差", "越不好", "越弱", "性能差", "性能不好", "远离", "右下", "左下", "越远", "不是", "并非", "不代表", "不表示")):
                 return "错"
             return "对"
     if "auc" in qn:
+        if any(k in qn for k in ("并非越大越好", "不是越大越好", "并非越接近1越好", "不是越接近1越好", "越大并非越好", "越大不是越好", "越大并非越优", "越大不是越优")):
+            return "错"
         if any(k in qn for k in ("05", "0.5", "0．5")) and any(k in qn for k in ("完美", "最好", "性能最好")) and not any(k in qn for k in ("不是", "并非")):
             return "错"
         if any(k in qn for k in ("越大", "越接近1", "越接近 1")) and any(k in qn for k in ("越差", "越弱", "越不好", "性能越差")):
             return "错"
-        if any(k in qn for k in ("越大", "越接近1", "越接近 1")) and any(k in qn for k in ("越好", "越优", "越强", "性能越好", "性能越强", "区分能力越强", "效果越好")) and not any(k in qn for k in ("越差", "越弱", "不好", "相反")):
+        if any(k in qn for k in ("越大", "越接近1", "越接近 1")) and any(k in qn for k in ("越好", "越优", "越强", "性能越好", "性能越强", "区分能力越强", "效果越好")) and not any(k in qn for k in ("越差", "越弱", "不好", "相反", "并非", "不是", "不代表", "不表示")):
             return "对"
         if "roc" in qn and "面积" in qn and any(k in qn for k in ("下", "曲线")):
             if any(k in qn for k in ("不是", "并非", "不等于", "不表示", "不代表")):
@@ -737,13 +739,13 @@ def _local_judge(qn):
         if any(k in qn for k in ("子空间", "并行", "不同表示", "表达能力", "特征表示")) and not any(k in qn for k in ("没有", "不能", "无法", "不是", "并非", "不需要")):
             return "对"
     # K7 检测指标与机器人控制
-    if "目标检测" in qn and any(k in qn for k in ("评价指标", "评估指标", "指标")) and any(k in qn for k in ("map", "iou", "精确率", "召回率", "平均精度")) and not any(k in qn for k in ("不是", "不包括", "不包含", "不能", "没有")):
+    if "目标检测" in qn and any(k in qn for k in ("评价指标", "评估指标", "指标")) and any(k in qn for k in ("map", "iou", "精确率", "召回率", "平均精度")) and not any(k in qn for k in ("不是", "并非", "不包括", "不包含", "不能", "没有")):
         return "对"
     if "map" in qn and any(k in qn for k in ("平均精度", "均值")):
         if not any(k in qn for k in ("不是", "不表示", "不能", "并非", "不等于", "不意味着")):
             return "对"
     if "nms" in qn and any(k in qn for k in ("重复", "冗余", "抑制")):
-        if any(k in qn for k in ("不用于", "不用", "不可", "不能用于")):
+        if any(k in qn for k in ("不用于", "不用", "不可", "不能用于", "并非", "不是", "不用于")):
             return "错"
         if not any(k in qn for k in ("不是", "不去除", "不抑制", "不能", "无法", "不会", "不需要")):
             return "对"

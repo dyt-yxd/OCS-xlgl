@@ -1278,7 +1278,9 @@ def _blank(stem, qn):
             return "220-年龄"
     if "755" in qn and any(k in qn for k in ("权限", "表示", "对应")) and not any(k in qn for k in ("八进制", "十进制", "数值", "数字是")):
         return "rwxr-xr-x"
-    if any(k in qn for k in ("当前目录", "当前路径", "当前工作目录")) and any(k in qn for k in ("显示", "查看", "打印")) and not any(k in qn for k in ("进入", "切换", "上一级", "上级", "修改", "当前目录下", "当前目录中", "当前目录的内容", "当前路径下")):
+    if any(k in qn for k in ("当前目录内容", "当前目录的文件", "当前目录列表", "当前目录下的文件", "当前目录中的文件")) and any(k in qn for k in ("显示", "查看", "列出", "命令")) and re.search(r"[_＿]+", raw):
+        return "ls"
+    if any(k in qn for k in ("当前目录", "当前路径", "当前工作目录")) and any(k in qn for k in ("显示", "查看", "打印")) and not any(k in qn for k in ("进入", "切换", "上一级", "上级", "修改", "当前目录下", "当前目录中", "当前目录的内容", "当前目录内容", "当前目录的文件", "当前目录列表", "当前目录里", "当前路径下")):
         return "pwd"
     # 严格贴近空位的正则，避免题干后文出现关键词就把空位抢答成别的概念
     if "可导" in qn and re.search(r"可导(?:必|一定)\s*[_＿]+", raw):
@@ -1296,7 +1298,14 @@ def _blank(stem, qn):
     if "商品价值" in qn and not any(k in qn for k in ("不是", "并非", "错误", "不正确")) and re.search(r"(?:由|取决于)\s*[_＿]+\s*决定|商品价值(?:量)?(?:是|为)\s*[_＿]+", raw):
         return "社会必要劳动时间"
     if "银行家算法" in qn and not any(k in qn for k in ("不用于", "不能", "无法", "不是", "错误", "不正确")) and re.search(r"银行家算法.{0,4}(?:用于|用来)?(?:死锁)?\s*[_＿]+", raw):
-        return "避免"
+        _bm = re.search(r"[_＿]+", raw)
+        _pre = raw[:_bm.start()] if _bm else raw
+        _post = raw[_bm.end():] if _bm else ""
+        if "死锁" in _pre or _post.lstrip().startswith("死锁"):
+            return "避免"
+        if "避免" in _pre:
+            return "死锁"
+        return "死锁避免"
     if "卷积" in qn and "池化" not in qn and re.search(r"卷积.{0,12}(?:减少|降低)\s*[_＿]+", raw):
         return "参数"
     if "python" in qn and "空值" in qn and re.search(r"空值(?:用|使用)?\s*[_＿]+\s*表示|空值(?:的)?关键字(?:是|为)\s*[_＿]+", raw):
@@ -1338,6 +1347,8 @@ def _blank(stem, qn):
         _missing = [x for x in _stable if x not in qn]
         if len(_present) >= 1 and len(_missing) == 1 and ("、" in raw or "和" in raw or "以及" in raw):
             return _missing[0]
+    if "arp" in qn and re.search(r"[_＿]+\s*(?:解析为|解析成|转换为|转换成|映射为|查询为)\s*(?:mac地址?|物理地址)", raw, re.I):
+        return "IP地址"
     if "arp" in qn and re.search(r"(?:mac地址?|物理地址).{0,8}(?:解析为|解析成|转换为|转换成|映射为|查询为)\s*[_＿]+", raw, re.I):
         return "IP地址"
     if "arp" in qn and re.search(r"(?:解析为|解析成|转换为|转换成|查询|获取)\s*[_＿]+", raw, re.I):
@@ -1348,7 +1359,9 @@ def _blank(stem, qn):
         return "IP地址"
     if "rip" in qn and re.search(r"(?:最大)?跳数.{0,4}(?:是|为|等于)?\s*[_＿]+", raw, re.I):
         return "15"
-    if "ospf" in qn and re.search(r"ospf\s*(?:采用|使用|基于|是)\s*(?:的)?\s*(?:是|为)?\s*[_＿]+", raw, re.I):
+    if "ospf" in qn and re.search(r"ospf\s*(?:采用|使用|基于)\s*[_＿]+\s*(?:路由)?算法", raw, re.I):
+        return "Dijkstra"
+    if "ospf" in qn and (re.search(r"ospf\s*(?:采用|使用|基于|是)\s*(?:的)?\s*(?:是|为)?\s*[_＿]+", raw, re.I) or re.search(r"ospf\s*(?:是一种|是一个|属于)\s*[_＿]+", raw, re.I)):
         return "链路状态"
     if "死锁" in qn and any(k in qn for k in ("必要条件", "四个条件")):
         _conds = (("互斥", ("互斥",)), ("占有并等待", ("占有并等待", "请求保持", "请求和保持")), ("非抢占", ("非抢占", "不可剥夺")), ("循环等待", ("循环等待",)))
@@ -1365,7 +1378,7 @@ def _blank(stem, qn):
     if "c语言" in qn and "参数" in qn and re.search(r"(?:传递方式.{0,4})?(?:默认)?(?:采用|使用|是|为)\s*[_＿]+\s*传递", raw):
         return "值"
     if "malloc" in qn:
-        if re.search(r"malloc.{0,12}(?:位于|来自|在)\s*[_＿]+", raw, re.I):
+        if re.search(r"malloc.{0,12}(?:位于|来自|在|从)\s*[_＿]+", raw, re.I):
             return "堆"
         if re.search(r"(?:释放|free).{0,6}[_＿]+|[_＿]+\s*(?:函数)?释放", raw, re.I):
             return "free"
@@ -1409,6 +1422,10 @@ def _blank(stem, qn):
         return "1956"
     if "动态规划" in qn and (re.search(r"动态规划.{0,10}[_＿]+\s*方程", raw) or re.search(r"动态规划.{0,8}(?:核心|关键|本质)(?:是|在于)\s*[_＿]+", raw)):
         return "状态转移"
+    if "二分查找" in qn and "空间" in qn and "复杂度" in qn and re.search(r"[_＿]+", raw):
+        return "O(1)"
+    if "归并排序" in qn and "空间" in qn and "复杂度" in qn and re.search(r"[_＿]+", raw):
+        return "O(n)"
     if "二分查找" in qn and "空间" not in qn and "复杂度" in qn and any(k in qn for k in ("最好", "最优", "最佳")) and re.search(r"[_＿]+", raw):
         return "O(1)"
     if "二分查找" in qn and "空间" not in qn and "复杂度" in qn and re.search(r"二分查找.{0,8}(?:的)?(?:平均|最坏)?时间复杂度(?:是|为|等于)?\s*[_＿]+|二分查找.{0,4}[_＿]+\s*(?:时间)?复杂度", raw):

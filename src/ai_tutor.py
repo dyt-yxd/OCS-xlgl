@@ -547,7 +547,7 @@ def _local_judge(qn):
             return "对"
         if any(k in qn for k in ("只能是0或1", "只能取0或1", "只能是0和1", "只能取0和1")):
             return "错"
-        if any(k in qn for k in ("[0,1]", "0到1", "0和1之间", "0~1")) and not any(k in qn for k in ("不能", "不是", "并非", "不在")):
+        if any(k in qn for k in ("01", "0到1", "0和1之间", "0~1")) and not any(k in qn for k in ("不能", "不是", "并非", "不在")):
             return "对"
     # K4 规划与群智能
     if "遗传算法" in qn and any(k in qn for k in ("不一定", "未必", "不能", "无法")) and any(k in qn for k in ("全局最优", "最优解")) and "总能" not in qn:

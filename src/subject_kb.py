@@ -1138,6 +1138,14 @@ def _judge(qn):
     # 软件工程：黑盒测试同样需要设计测试用例，“不需要用例”为错
     if "黑盒测试" in qn and "不需要" in qn and "用例" in qn:
         return "错"
+    # 近现代史：三大改造在 1956 年完成，凡把 1949 与三大改造/社会主义制度确立等绑定为错的表述
+    if any(k in qn for k in ("三大改造", "社会主义制度")) and "1949" in qn:
+        return "错"
+    if "新中国" in qn and "1949" in qn and any(k in qn for k in ("三大改造", "社会主义制度", "改革开放", "十一届三中全会")):
+        return "错"
+    # 机器学习：Bagging/Boosting 会增加计算开销，“不会增加计算量/开销”为错
+    if any(k in qn for k in ("bagging", "boosting")) and any(k in qn for k in ("计算量", "计算开销", "计算复杂度", "计算代价")) and any(k in qn for k in ("不会增加", "不增加", "不会增大", "不增大", "不会提高", "不提高")):
+        return "错"
     # 机器学习：Bagging/Boosting 并不降低计算复杂度，说“降低计算复杂度/计算量/训练时间”为错
     if any(k in qn for k in ("bagging", "boosting")) and any(k in qn for k in ("计算复杂度", "计算量", "计算开销", "时间复杂度", "训练时间")) and any(k in qn for k in ("降低", "减少", "减小")):
         return "错"

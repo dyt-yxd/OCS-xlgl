@@ -1128,6 +1128,11 @@ def _judge(qn):
     # 计算机组成原理：CPU 不只包含运算器
     if "cpu" in qn and any(k in qn for k in ("只包含运算器", "仅包含运算器", "只由运算器组成", "仅由运算器组成", "只包括运算器", "仅包括运算器")):
         return "错"
+    # 大学物理：串联分压（电压不等）、并联分流（电流不等）
+    if "串联" in qn and "电压" in qn and any(k in qn for k in ("相等", "相同", "一样")) and not any(k in qn for k in ("不相等", "不相同", "不一样", "不一定")):
+        return "错"
+    if "并联" in qn and "电流" in qn and any(k in qn for k in ("相等", "相同", "一样")) and not any(k in qn for k in ("不相等", "不相同", "不一样", "不一定")):
+        return "错"
     # L1 正则化有助于稀疏解，但不是“一定/必然”产生
     if "l1" in qn and "正则" in qn and "稀疏" in qn:
         if any(k in qn for k in ("不一定", "未必", "并非一定", "不是一定", "不保证", "不能保证", "不一定能")):

@@ -1138,6 +1138,13 @@ def _judge(qn):
     # 软件工程：黑盒测试同样需要设计测试用例，“不需要用例”为错
     if "黑盒测试" in qn and "不需要" in qn and "用例" in qn:
         return "错"
+    # 线性代数：相似矩阵本身不一定相等，但特征值/秩等不变量一定相同
+    if "相似矩阵" in qn and not any(k in qn for k in ("特征值", "特征向量", "秩", "行列式", "迹", "可逆", "对角化")):
+        if any(k in qn for k in ("不一定相等", "可以不相等", "不一定相同", "可以不相同", "未必相等", "不必相等")):
+            return "对"
+    # 思修：民族精神的核心是爱国主义，时代精神的核心是改革创新
+    if "爱国主义" in qn and "时代精神" in qn and "核心" in qn and not any(k in qn for k in ("不是", "并非", "不属于")):
+        return "错"
     # 近现代史：三大改造在 1956 年完成，凡把 1949 与三大改造/社会主义制度确立等绑定为错的表述
     if any(k in qn for k in ("三大改造", "社会主义制度")) and "1949" in qn:
         return "错"

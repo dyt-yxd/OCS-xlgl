@@ -1139,7 +1139,9 @@ def _judge(qn):
         if _spont:
             return "错" if _lo < _hi else "对"
         if any(k in qn for k in ("可以", "能够", "能", "会")):
-            return "对" if _hi < _lo else "错"
+            if _lo < _hi and any(k in qn for k in ("不引起其他变化", "不引起其它变化", "不需要做功", "无需做功", "不消耗能量")):
+                return "错"
+            return "对"
         return None
     # 计算机组成原理：CPU 不只包含运算器
     if "cpu" in qn and any(k in qn for k in ("只包含运算器", "仅包含运算器", "只由运算器组成", "仅由运算器组成", "只包括运算器", "仅包括运算器")):

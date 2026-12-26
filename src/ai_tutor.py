@@ -885,6 +885,8 @@ def _local_judge(qn):
             return "错"
         return "对"
     if "lstm" in qn and "梯度消失" in qn:
+        if any(k in qn for k in ("不能", "无法", "不会")) and any(k in qn for k in ("缓解", "解决", "避免", "抑制", "克服")):
+            return "错"
         if any(k in qn for k in ("并非", "不是")) and any(k in qn for k in ("缓解", "解决", "避免", "抑制", "克服")):
             return "错"
         if any(k in qn for k in ("不能缓解", "无法缓解", "不会缓解", "不能解决", "无法解决", "不会解决", "不能避免", "无法避免")):

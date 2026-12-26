@@ -1126,6 +1126,12 @@ def _multi(qn, options):
 
 
 def _judge(qn):
+    # 高等数学：可导⇒连续，连续不一定可导；“连续是可导的充分/充要条件”“可导是连续的必要/充要条件”为错
+    if "连续" in qn and "可导" in qn:
+        if any(k in qn for k in ("可导是连续的充分必要", "可导是连续的充要", "可导是连续的必要条件", "可导是连续的必要", "可导与连续等价", "可导等价于连续", "可导当且仅当连续")):
+            return "错"
+        if qn.find("连续") < qn.find("可导") and any(k in qn for k in ("充分条件", "充分必要", "充要", "则", "一定可导", "必可导", "则可导", "能推出可导", "可以推出可导")) and not any(k in qn for k in ("不一定", "未必", "并非", "不是")):
+            return "错"
     # 热量传递方向：自发只能高温→低温；借助外界做功才可由低温→高温
     if "热量" in qn and "高温" in qn and "低温" in qn:
         _hi = qn.find("高温")

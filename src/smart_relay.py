@@ -118,6 +118,10 @@ try:
     import deepseek_fallback      # 最后保险（可选，缺 deepseek_key.txt 自动关闭）
 except Exception:
     deepseek_fallback = None
+try:
+    import ai_tutor              # 《人工智能导论》新题专用兜底（可选）
+except Exception:
+    ai_tutor = None
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 
@@ -2826,6 +2830,75 @@ def build_multi_cot(content):
         base += "选项：\n" + opts + "\n"
     return base
 
+
+def _ai_deepseek_answer(content, stem, options, is_judge, is_multi, is_single,
+                        has_choice, valid):
+    """AI 导论新题优先走 DeepSeek + 教材口径提示；失败返回 None 交回原链路。
+    只输出经规范化/清洗后的合法答案；不会写记忆，写记忆仍由调用方统一处理。"""
+    if ai_tutor is None or deepseek_fallback is None:
+        return None
+    try:
+        if not deepseek_fallback.enabled():
+            return None
+    except Exception:
+        return None
+    if not ai_tutor.is_ai_question(content):
+        return None
+    if is_judge:
+        kind, mt = "judge", 16
+    elif is_multi:
+        kind, mt = "multi", 700
+    elif has_choice:
+        kind, mt = "single", 240
+    else:
+        kind, mt = "blank", 320
+    try:
+        prompt = ai_tutor.build_prompt(stem, options, kind)
+    except Exception as e:
+        print("[AI课程] 构造提示失败:", e)
+        return None
+    try:
+        raw = deepseek_fallback.ask(prompt, timeout=30, max_tokens=mt)
+    except Exception as e:
+        print("[AI课程] DeepSeek 调用失败:", e)
+        return None
+    if _is_blank(raw):
+        return None
+    try:
+        if is_judge:
+            ans = _normalize_judge(extract_final(raw))
+            if not ans:
+                ans = _normalize_judge(raw)
+            return ai_tutor.canonicalize_judge(stem, ans) if ans else None
+        if is_multi:
+            verdict = parse_multi_verdict(raw, valid)
+            if verdict:
+                ans = verdict
+            else:
+                ans = _clean_choice(extract_final(raw), valid, options)
+                if ans:
+                    ans = "".join(sorted(set(str(ans).upper())))
+            if not ans:
+                return None
+            return ai_tutor.canonicalize_multi(stem, options, ans)
+        if has_choice:
+            ans = _resolve_single(extract_final(raw), valid, options)
+            if not ans:
+                alt = _clean_choice(raw, valid, options)
+                if alt and len(str(alt)) == 1:
+                    ans = alt
+            if not ans:
+                return None
+            return ai_tutor.canonicalize_single(stem, options, ans)
+        ans = _clean_blank_answer(raw, content)
+        if not str(ans or "").strip():
+            return None
+        return ai_tutor.canonicalize_blank(stem, ans)
+    except Exception as e:
+        print("[AI课程] 解析 DeepSeek 答案失败:", e)
+        return None
+
+
 def _map_judge_to_option(flag, options):
     """引擎 judge 布尔在单选/多选题里映射到唯一文字选项字母；
     精确整词匹配（"条件收敛"不会误命中"收敛"），零个或多个匹配返回 None，不硬猜。"""
@@ -3554,6 +3627,17 @@ def decide(content, qtype, img_meta=None):
         _gv = geometry_value(_q)
         if _gv is not None:
             return _gv, "本地算术"
+    # 《人工智能导论》新题：本地规则/题库/记忆都没命中时，优先交给更强的 DeepSeek，
+    # 带教材规范术语与固定结论提示；失败则自动回落到原来的双模型链路，不影响其他题型。
+    if ai_tutor is not None and ai_tutor.is_ai_question(content):
+        _ai_ans = _ai_deepseek_answer(
+            content, _stem0, options, is_judge, is_multi,
+            is_single, has_choice, valid)
+        if _ai_ans:
+            print(f"[AI课程] DeepSeek 命中，答案 {_ai_ans}")
+            audit_hit(content, _ai_ans, "AI课程")
+            return _ai_ans, "AI课程·DeepSeek"
+        print("[AI课程] DeepSeek 未返回可用答案，回退原模型链路")
     if is_multi:
         # 多选（含算术/奇偶多选）始终走逐选项推理，避免被数学判定抢占成单选 CoT
         prompt = build_multi_cot(content)

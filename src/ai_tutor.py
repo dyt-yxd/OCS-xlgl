@@ -822,6 +822,8 @@ def _local_judge(qn):
     if "bagging" in qn and "方差" in qn:
         if any(k in qn for k in ("不会增大", "不增大", "不会增加", "不增加")):
             return "对"
+        if any(k in qn for k in ("并非", "不是")) and any(k in qn for k in ("降低", "减少", "减小")):
+            return "错"
         if any(k in qn for k in ("不能降低", "无法降低", "不会降低", "不降低", "不能减少", "无法减少", "不会减少", "不减少", "不减小", "增大方差", "增加方差")):
             return "错"
         if any(k in qn for k in ("降低", "减少", "减小")):
@@ -829,6 +831,8 @@ def _local_judge(qn):
     if "boosting" in qn and "偏差" in qn:
         if any(k in qn for k in ("不会增大", "不增大", "不会增加", "不增加")):
             return "对"
+        if any(k in qn for k in ("并非", "不是")) and any(k in qn for k in ("降低", "减少", "减小")):
+            return "错"
         if any(k in qn for k in ("不能降低", "无法降低", "不会降低", "不降低", "不能减少", "无法减少", "不会减少", "不减少", "不减小", "增大偏差", "增加偏差")):
             return "错"
         if any(k in qn for k in ("降低", "减少", "减小")):
@@ -854,6 +858,8 @@ def _local_judge(qn):
             return "对"
         return None
     if "sigmoid" in qn and "梯度消失" in qn:
+        if any(k in qn for k in ("并非", "不是", "不可能", "没有")):
+            return "错"
         if any(k in qn for k in ("不会导致", "不会产生", "不会出现", "不能导致", "不能产生", "无法导致")):
             return "错"
         if any(k in qn for k in ("不能缓解", "无法缓解", "不会缓解", "不能解决", "无法解决", "不能避免", "无法避免")):
@@ -877,6 +883,8 @@ def _local_judge(qn):
             return "错"
         return "对"
     if "lstm" in qn and "梯度消失" in qn:
+        if any(k in qn for k in ("并非", "不是")) and any(k in qn for k in ("缓解", "解决", "避免", "抑制", "克服")):
+            return "错"
         if any(k in qn for k in ("不能缓解", "无法缓解", "不会缓解", "不能解决", "无法解决", "不会解决", "不能避免", "无法避免")):
             return "错"
         if any(k in qn for k in ("导致梯度消失", "产生梯度消失", "加剧梯度消失")) and not any(k in qn for k in ("不会", "不导致", "不产生", "不加剧", "不能", "无法")):

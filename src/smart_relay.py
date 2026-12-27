@@ -3281,20 +3281,22 @@ def decide(content, qtype, img_meta=None):
         if _uni_opts:
             _uni = uni_solve_choice(_q0g, _uni_opts)
     if _uni is not None:
+        _uni_opts = _extract_options(content)[1]
+        _explicit_blank = "【填空题】" in content or "【计算题】" in content
         if "judge" in _uni:
             if "【判断题】" in content:
                 _uans = "对" if _uni["judge"] else "错"
             else:
                 # 单选/多选题：判定结论映射到文字选项字母，匹配不到唯一项返回 None 放弃
-                _uans = _map_judge_to_option(_uni["judge"], _extract_options(content)[1])
+                _uans = _map_judge_to_option(_uni["judge"], _uni_opts)
         elif "eigenvalues" in _uni:
-            _uans = _map_eigenpair_to_option(_uni["eigenvalues"], _extract_options(content)[1])
-        elif "【填空题】" in content or "【计算题】" in content:
+            _uans = _map_eigenpair_to_option(_uni["eigenvalues"], _uni_opts)
+        elif _explicit_blank and not _uni_opts:
             _uans = format_scalar_answer(_uni["value"], content)
         else:
-            _uni_opts = _extract_options(content)[1]
             # 无选项时没有可映射的 A/B/C/D；纯数值/标量结果直接按题干格式输出，
             # 避免【计算题】之外的其他题型标签落进 _map_value_to_option 返回 None。
+            # OCR 丢掉题型标记时，带 A/B/C/D 的算术/求导题仍要映射回字母，不能回数值。
             _uans = (_map_value_to_option(_uni["value"], _uni_opts)
                      if _uni_opts else format_scalar_answer(_uni["value"], content))
         if _uans is not None:
@@ -3534,6 +3536,16 @@ def decide(content, qtype, img_meta=None):
                 # 判断题与模型路径保持一致：归一化成“对/错”，避免题库原文“正确/错误”直接外发
                 if "【判断题】" in content:
                     hit = _normalize_judge(hit) or hit
+                    # 免费题库对含否定词的判断题容易给反向答案：若本地课程规则能确定判对错，以规则为准
+                    if subject_kb is not None:
+                        try:
+                            _kb_j = subject_kb.local_answer(_stem0, options, "judge")
+                        except Exception:
+                            _kb_j = None
+                        if _kb_j and _kb_j != hit:
+                            print(f"[题库] 判断题答案 {hit} 与本地课程规则 {_kb_j} 冲突，改采本地规则")
+                            _take_tiku_meta()
+                            return _kb_j, "本地课程规则覆盖题库"
                 hit = _festival_fix(hit, content)
                 meta = _take_tiku_meta()
                 if meta:

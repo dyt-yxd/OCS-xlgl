@@ -1138,6 +1138,11 @@ def _judge(qn):
     # 软件工程：黑盒测试同样需要设计测试用例，“不需要用例”为错
     if "黑盒测试" in qn and "不需要" in qn and "用例" in qn:
         return "错"
+    # 离散数学：交换群/阿贝尔群一定满足交换律，“不一定/不满足”为错；非交换群不满足交换律为对
+    if "非交换群" in qn and "交换" in qn and any(k in qn for k in ("不满足", "不交换", "不满足交换律", "不交换律")):
+        return "对"
+    if any(k in qn for k in ("交换群", "阿贝尔群")) and "非交换群" not in qn and "交换" in qn and any(k in qn for k in ("不一定", "未必", "不满足", "不具有", "不能满足")):
+        return "错"
     # 体育理论：BMI 由体重和身高共同计算，不等于体重也不是只与体重有关
     if "bmi" in qn and any(k in qn for k in ("就是体重", "等于体重", "是体重", "只与体重有关", "仅与体重有关", "只由体重决定", "仅由体重决定", "只取决于体重", "仅取决于体重")):
         return "错"
@@ -1475,6 +1480,15 @@ def _judge(qn):
     if any(g in qn for g in ("同或门", "xnor")) and any(k in qn for k in ("全1", "全为1", "均为1", "都为1", "1和1", "输入1和1", "相同")):
         if any(k in qn for k in ("输出1", "出1", "输出为1")) and not any(k in qn for k in ("不是", "并非", "不能")):
             return "对"
+    # 政治理论：组成项里出现明确非成员时判错（避免“包括民主法治/改革开放”等被宽规则判对）
+    if any(t in qn for t in ("新发展理念",)) and any(k in qn for k in ("包括", "包含", "内容是", "构成")) and any(k in qn for k in ("民主法治", "改革开放", "生态文明", "共同富裕", "高质量发展", "依法治国", "全面从严治党", "以人民为中心")):
+        return "错"
+    if any(t in qn for t in ("五位一体", "总体布局")) and any(k in qn for k in ("包括", "包含", "内容是", "构成")) and any(k in qn for k in ("改革开放", "党的建设", "全面依法治国", "全面从严治党", "共同富裕", "新发展理念", "以人民为中心")):
+        return "错"
+    if "四个全面" in qn and any(k in qn for k in ("包括", "包含", "内容是", "构成")) and any(k in qn for k in ("生态文明", "经济建设", "改革开放", "新发展理念", "共同富裕", "以人民为中心", "文化建设")):
+        return "错"
+    if "中国梦" in qn and any(k in qn for k in ("本质", "内涵", "包括", "包含")) and any(k in qn for k in ("经济增长", "个人成功", "科技领先", "升官发财", "个人富裕")):
+        return "错"
     # 多项组合题：只列出一部分却用“包括/内容/是”等作完整表述时判错
     for trig, items in (
         (("五位一体", "总体布局"), ("经济", "政治", "文化", "社会", "生态文明")),

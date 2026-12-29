@@ -853,6 +853,151 @@ _BLANK_RULES = (
 )
 
 
+def _sx_pick(options, includes, excludes=(), min_hits=1):
+    """按关键词组从选项里挑字母：每个 include 组内全部命中、且不含任一 exclude 词。"""
+    hits = []
+    for i, o in enumerate(_options(options)):
+        on = _norm(o)
+        if excludes and any(_norm(x) in on for x in excludes):
+            continue
+        ok = False
+        for grp in includes:
+            if isinstance(grp, str):
+                grp = (grp,)
+            if all(_norm(k) in on for k in grp):
+                ok = True
+                break
+        if ok:
+            hits.append(chr(65 + i))
+    return hits if len(hits) >= min_hits else []
+
+
+def _sx_single(qn, options):
+    """思想道德与法治：教材口径明确的单选题兜底，只做高置信事实，不抢一般题。"""
+    if not options:
+        return None
+    neg = any(k in qn for k in ("不属于", "不是", "错误", "不正确", "不包括", "不包含", "不能", "未必", "并非", "不会"))
+    if neg:
+        if "人生观" in qn and "世界观" in qn and "基础" in qn:
+            h = _sx_pick(options, (("人生观", "基础"), ("人生观", "决定世界观")),
+                         (("世界观", "基础"), ("世界观决定人生观")), 1)
+            return h[0] if len(h) == 1 else None
+        return None
+
+    def one(includes, excludes=()):
+        h = _sx_pick(options, includes, excludes, 1)
+        return h[0] if len(h) == 1 else None
+
+    # 中华民族精神/时代精神
+    if all(k in qn for k in ("生命力", "凝聚力", "创造力")) and any(k in qn for k in ("源泉", "不竭", "精神动力")):
+        return one((("民族精神",),), ("绝对精神", "时代精神", "民族观念"))
+    if "民族精神" in qn and "核心" in qn and "时代精神" not in qn:
+        return one((("爱国主义",),), ("改革创新", "团结统一", "勤劳勇敢"))
+    if "时代精神" in qn and "核心" in qn:
+        return one((("改革创新",),), ("爱国主义", "团结统一"))
+    # 道德总论
+    if "社会主义道德" in qn and "核心" in qn:
+        return one((("为人民服务",),), ("集体主义", "爱国主义"))
+    if ("社会主义道德" in qn or "公民道德建设" in qn) and any(k in qn for k in ("原则", "着力点")):
+        if "原则" in qn:
+            return one((("集体主义",),), ("为人民服务",))
+    # 人生观
+    if "人生观" in qn and "核心" in qn:
+        return one((("人生目的",),), ("人生态度", "人生价值"))
+    if "人的本质" in qn and any(k in qn for k in ("属性", "一切社会关系", "总和")):
+        if "总和" in qn or "社会关系" in qn:
+            return one((("社会关系", "总和"), ("社会关系",)))
+        return one((("社会属性",),), ("自然属性", "精神属性"))
+    if "个人与社会" in qn and any(k in qn for k in ("最根本", "根本关系", "根本内容")):
+        return one((("个人利益", "社会利益"), ("利益", "社会")), ("政治", "文化"))
+    # 理想与现实
+    if "理想" in qn and "现实" in qn and any(k in qn for k in ("关系", "统一", "对立")):
+        h = _sx_pick(options, (("对立统一",), ("辩证统一",), ("对立", "统一")), (), 1)
+        return h[0] if len(h) == 1 else None
+    if "理想" in qn and any(k in qn for k in ("桥梁", "根本途径", "必由之路", "重要途径")):
+        return one((("实践",),), ("想象", "空想", "等待"))
+    if "君子" in qn and "圣人" in qn and "理想人格" in qn:
+        return one((("儒家",),), ("道家", "法家", "墨家"))
+    return None
+
+
+def _sx_multi(qn, options):
+    """思想道德与法治：多选题教材口径兜底（含反向多选“错误的有”）。"""
+    if not options:
+        return None
+
+    def pick(includes, excludes=(), min_hits=1):
+        h = _sx_pick(options, includes, excludes, min_hits)
+        return "".join(h) if h else None
+
+    # 反向多选：关于理想的认识，错误的有（A 有利就想 / C 没有理想一样开心 / D 只要今天过得好）
+    if "理想" in qn and any(k in qn for k in ("错误的有", "不正确的有", "错误的是", "错误的有哪些")):
+        if any(("有利就想" in _norm(o)) or ("没有理想" in _norm(o)) or ("今天过得" in _norm(o)) or ("今天过得好" in _norm(o)) for o in _options(options)):
+            h = _sx_pick(options, (("有利就想",), ("没有理想",), ("今天过得",), ("今天过得好",), ("今天过的好",)),
+                         (("精神支柱",),), 2)
+            return "".join(h) if len(h) >= 2 else None
+
+    if any(k in qn for k in ("不属于", "不是", "错误", "不正确", "不包括", "不包含", "不能", "不一定", "未必", "无需", "不用", "不需要", "无法", "并非", "不会")):
+        return None
+
+    # 人生观 / 人生价值 / 人生目的
+    if "人生矛盾" in qn and any(k in qn for k in ("面对", "处理", "解决")):
+        return pick((("得失观",), ("苦乐观",), ("顺逆观",), ("生死观",), ("荣辱观",)), (("幸福观",),), 4)
+    if "人生态度" in qn and any(k in qn for k in ("积极进取", "应有", "包括")):
+        return pick((("人生须认真",), ("人生须务实",), ("人生须乐观",), ("人生须进取",)), (), 3)
+    if "人生价值" in qn and any(k in qn for k in ("评价", "衡量", "评判")):
+        h = _sx_pick(options, (("能力", "贡献", "统一"), ("物质贡献", "精神贡献"), ("完善自身", "贡献社会")),
+                     (("内在价值",), ("外在价值",), ("个人", "决定")), 2)
+        return "".join(h) if len(h) >= 2 else None
+    if "人生目的" in qn and any(k in qn for k in ("作用", "决定", "重要意义")):
+        return pick((("人生道路",), ("人生态度",), ("人生价值",)), (("人生境遇",),), 2)
+    if any(k in qn for k in ("错误人生观", "错误的人生观", "反对错误人生观", "树立正确的人生观")):
+        return pick((("拜金主义",), ("享乐主义",), ("极端个人主义",)), (("集体主义",),), 2)
+    if "理想信念" in qn and any(k in qn for k in ("作用", "意义", "功能")):
+        return pick((("奋斗目标",), ("前进动力",), ("精神境界",)), (("物质财富",),), 2)
+    # 中国精神 / 爱国主义
+    if "爱国主义" in qn and "调节" in qn and ("祖国" in qn or "国家" in qn):
+        return pick((("道德要求",), ("政治原则",), ("法律规范",)), (("传统美德",),), 2)
+    if "爱国主义" in qn and any(k in qn for k in ("基本要求", "基本内容")):
+        return pick((("大好河山",), ("骨肉同胞",), ("灿烂文化",), ("自己的国家", "自己的祖国")), (("改革创新",),), 3)
+    if "时代精神" in qn and ("历史时期" in qn or "体现" in qn) and any("思想观念" in _norm(o) for o in _options(options)):
+        return pick((("思想观念",), ("价值取向",), ("精神风貌",), ("社会风尚",)), (), 3)
+    if "民族精神" in qn and any(k in qn for k in ("基本内涵", "基本内容", "包括")):
+        return pick((("团结统一",), ("爱好和平",), ("勤劳勇敢",), ("自强不息",)), (("改革创新",),), 3)
+    # 传统美德 / 革命道德 / 社会主义道德
+    if "传统美德" in qn and any(k in qn for k in ("基本精神", "主要内容", "包括")):
+        return pick((("整体利益",), ("仁爱",), ("人伦价值",), ("精神境界",), ("道德修养", "道德践履")),
+                    (("坐而论道",),), 3)
+    if "革命道德" in qn and any(k in qn for k in ("主要内容", "包括")):
+        return pick((("共产主义",), ("为人民服务",), ("革命利益",), ("社会新风",), ("节操",)), (), 2)
+    if "为人民服务" in qn and any("先进性" in _norm(o) for o in _options(options)):
+        return pick((("先进性",), ("经济基础",), ("市场经济",)), (("文化健康",),), 2)
+    if "集体利益" in qn and "个人利益" in qn and any(k in qn for k in ("冲突", "表现", "关系")):
+        return pick((("集体利益高于个人利益", "服从"), ("必要", "牺牲"), ("不能", "任意牺牲")),
+                    (("必须牺牲个人利益",),), 2)
+    if "国家利益" in qn and "社会利益" in qn and "体现" in qn:
+        return pick((("长远",), ("根本",)), (("稳定",), ("一时",), ("暂时",)), 2)
+    if "道德修养" in qn and any(k in qn for k in ("方法", "途径", "正确")):
+        return pick((("学思并重",), ("省察克治",), ("慎独自律",), ("知行合一",), ("积善成德",)),
+                    (("坐而论道",),), 3)
+    if any(k in qn for k in ("社会公德", "职业道德", "家庭美德")) and any(k in qn for k in ("主要内容", "包括", "规范")):
+        if "社会公德" in qn:
+            return pick((("文明礼貌",), ("助人为乐",), ("爱护公物",), ("保护环境",), ("遵纪守法",)), (), 3)
+        if "职业道德" in qn:
+            return pick((("爱岗敬业",), ("诚实守信",), ("办事公道",), ("热情服务",), ("奉献社会",)), (), 3)
+        return pick((("尊老爱幼",), ("男女平等",), ("夫妻和睦",), ("勤俭持家",), ("邻里互助",)), (), 3)
+    # 理想信念 / 青春立志
+    if "马克思主义" in qn and "信仰" in qn and ("信念" in qn or "共产主义" in qn):
+        return pick((("政治灵魂",), ("精神支柱",), ("崇高理想信念",)), (("历史使命",),), 2)
+    if "立志" in qn and any(k in qn for k in ("大学生", "青年")):
+        return pick((("立志当高远",), ("立志做大事",), ("立志须躬行",)), (("做大官",),), 2)
+    # 法治思维
+    if "法治思维" in qn and any(k in qn for k in ("基本内容", "主要内容", "包括")):
+        return pick((("法律至上",), ("权力制约",), ("公平正义",), ("权利保障",), ("正当程序",)),
+                    (("特权",), ("人治",)), 3)
+    return None
+
+
 def local_answer(stem, options, kind):
     """其他 14 科本地确定性规则入口。kind ∈ judge/multi/single/blank；认不准返回 None。"""
     if kind not in ("judge", "multi", "single", "blank"):
@@ -914,6 +1059,9 @@ def _has(qn, keys):
 
 
 def _single(qn, options):
+    _sx = _sx_single(qn, options)
+    if _sx:
+        return _sx
     if not options or any(k in qn for k in ("不属于", "不是", "错误", "不正确", "不包括", "不包含", "不能", "不一定", "未必", "无需", "不用", "不需要", "无法", "并非", "不会")):
         return None
     if "不可" in qn.replace("不可变", ""):
@@ -1061,6 +1209,9 @@ def _single(qn, options):
 
 
 def _multi(qn, options):
+    _sx = _sx_multi(qn, options)
+    if _sx:
+        return _sx
     if not options or any(k in qn for k in ("不属于", "不是", "错误", "不正确", "不包括", "不包含", "不能", "不一定", "未必", "无需", "不用", "不需要", "无法", "并非", "不会")):
         return None
     if "不可" in qn.replace("不可变", ""):
@@ -1126,6 +1277,48 @@ def _multi(qn, options):
 
 
 def _judge(qn):
+    # 思修：中国传统道德有精华也有糟粕、具有两重性；传统美德本身是正面概念，不可偷换
+    if "传统美德" in qn and any(k in qn for k in ("矛盾体", "两重性", "精华", "糟粕")):
+        return "错"
+    if "传统道德" in qn and any(k in qn for k in ("矛盾体", "两重性", "精华", "糟粕")):
+        return "对"
+    # 思修：民族精神/时代精神核心
+    if "民族精神" in qn and "核心" in qn and "时代精神" not in qn:
+        if any(k in qn for k in ("不是爱国主义", "并非爱国主义", "不是爱国主义", "改革创新", "团结统一")):
+            return "错"
+        if "爱国主义" in qn and not any(k in qn for k in ("不是", "并非", "不属于")):
+            return "对"
+    if "时代精神" in qn and "核心" in qn and "民族精神" not in qn:
+        if any(k in qn for k in ("爱国主义", "团结统一")) and "改革创新" not in qn:
+            return "错"
+        if "改革创新" in qn and not any(k in qn for k in ("不是", "并非", "不属于")):
+            return "对"
+    # 思修：道德/法治与公民义务常识
+    if "志愿服务" in qn and any(k in qn for k in ("索取", "获得物质报酬", "取得报酬", "有偿", "必须收费")):
+        return "错"
+    if "婚姻" in qn and "责任" in qn and "义务" in qn:
+        return "对"
+    if "家风" in qn and any(k in qn for k in ("不明显", "没有影响", "无关", "不大")):
+        return "错"
+    if "家风" in qn and any(k in qn for k in ("潜移默化", "重要影响", "影响社会", "影响社会道德风尚")):
+        return "对"
+    if "纳税" in qn and "权利" in qn and "义务" not in qn:
+        return "错"
+    if "纳税" in qn and "义务" in qn and not any(k in qn for k in ("不是", "并非", "不属于")):
+        return "对"
+    if "法治实践" in qn and any(k in qn for k in ("有效途径", "重要途径", "学习法律")):
+        return "对"
+    if "宪法" in qn and any(k in qn for k in ("治国安邦", "根本法", "最高法律效力", "总章程")) and not any(k in qn for k in ("不是", "并非", "不属于", "普通法")):
+        return "对"
+    # 思修：理想信念/人生价值常识
+    if "理想信念" in qn and any(k in qn for k in ("精神之钙", "精神上的钙", "政治灵魂")) and not any(k in qn for k in ("不是", "并非", "无关")):
+        return "对"
+    if "人生价值" in qn and any(k in qn for k in ("不需要", "无需", "只靠个人", "仅靠个人")) and any(k in qn for k in ("实践", "社会", "贡献")):
+        return "错"
+    if "人生价值" in qn and any(k in qn for k in ("劳动", "贡献")) and any(k in qn for k in ("根本尺度", "评价标准", "评价尺度")):
+        if any(k in qn for k in ("不是", "并非", "不考虑贡献")):
+            return "错"
+        return "对"
     # P/NP：P 包含 NP 的表述为错（P ⊆ NP，反之不成立以外的包含方向均错）
     if ("p问题" in qn or "p类" in qn) and ("np问题" in qn or "np类" in qn):
         if any(k in qn for k in ("p问题包含np", "p问题包括np", "p类问题包含np", "p类问题包括np",

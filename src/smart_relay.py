@@ -2123,6 +2123,9 @@ _SINGLE_FACT_DEFAULT = [
     (["RM"], "重复次数"),
     # 计组：中断源设中断屏蔽触发器，置 1/清 0 实现对"中断请求"的管理（题库 1453 题，答案 B）
     (["屏蔽触发器"], "中断请求"),
+    # 人工智能导论第8章混合智能：外骨骼核心组成判断 + 外骨骼应用反向题
+    (["外骨骼机器人", "核心部分", "构造材料", "能量源"], "对"),
+    (["外骨骼", "应用错误"], "不能够帮助瘫痪患者行走"),
 ]
 _SINGLE_FACT_TABLE = _SINGLE_FACT_DEFAULT
 
@@ -3536,18 +3539,11 @@ def decide(content, qtype, img_meta=None):
         try:
             hit = _provider_answer("tiku", content)
             if hit:
-                # 单源弱证据单选题库命中：让双模型独立复核，仅在两模型一致且与题库不同时覆盖，
-                # 防止单源题库硬错误（如把显示器误作输入设备）稳定带偏；
-                # 多源一致、判断/多选、模型分歧或失败都维持原题库答案
-                if (options and "【单选题】" in content and
-                        len(_tiku_distinct_texts(content)) == 1):
-                    override = _model_overrides_single_tiku(content, hit, options)
-                    if override:
-                        print(f"[题库] 单源答案 {hit} 与双模型一致答案 {override} 冲突，改采模型（来源=模型复核覆盖题库）")
-                        # 模型复核推翻题库后，来源不再算题库；清掉本题的单源 meta，
-                        # 避免被后续分支误当成“题库多源命中”，也避免污染下一题。
-                        _take_tiku_meta()
-                        return override, "模型复核覆盖题库"
+                # 单源弱证据不再让免费双模型覆盖题库：
+                # 2026-12-15 三百题审计中该分支触发 3 次、3 次全错（#61/#162/#300），
+                # 2026-12-30 第8章测验第6题又把题库正确的 D 改成 B（模型复核覆盖题库）。
+                # 免费模型缺少教材上下文，一致不等于正确；维持题库答案，只有本地确定性
+                # 课程规则可在后续分支显式纠正。
                 print(f"[题库] 命中: {hit}")
                 hit = _unwrap_scalar(hit) or hit
                 # 判断题与模型路径保持一致：归一化成“对/错”，避免题库原文“正确/错误”直接外发
